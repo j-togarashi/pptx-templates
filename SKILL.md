@@ -1,9 +1,9 @@
 ---
 name: pptx-templates
-description: 蓄積したスライドテンプレート（型カタログ75種）とルール集から、PowerPoint上でテキスト・図形・表・グラフを直接編集できるネイティブPPTXを生成する。型（表紙/要約/ピラミッド/イシューツリー/3C/7S/バリューチェーン/マリメッコ/BCG/ウォーターフォール/トルネード/ガント/ロードマップ等70種実装済み）は templates/catalog.json、暗黙のルール（リード文・強調・グラフ・表・表記等）は rules/RULES.md に分けて蓄積し、デッキJSON（型＋スロット）から scripts/build_pptx.py で組み立て、scripts/lint_deck.py と scripts/check_layout.py で機械チェックする。参考スライドや新しい型・ルールを渡されたら出典付きで追加して蓄積する。PPTX・スライド・提案資料・報告資料の作成依頼で使う。
+description: 蓄積したスライドテンプレート（型カタログ98種）とルール集から、PowerPoint上でテキスト・図形・表・グラフを直接編集できるネイティブPPTXを生成する。型（表紙/要約/ピラミッド/イシューツリー/3C/7S/バリューチェーン/マリメッコ/BCG/ウォーターフォール/トルネード/ガント/ロードマップ等93種実装済み）は templates/catalog.json、暗黙のルール（リード文・強調・グラフ・表・表記等）は rules/RULES.md に分けて蓄積し、デッキJSON（型＋スロット）から scripts/build_pptx.py で組み立て、scripts/lint_deck.py と scripts/check_layout.py で機械チェックする。参考スライドや新しい型・ルールを渡されたら出典付きで追加して蓄積する。PPTX・スライド・提案資料・報告資料の作成依頼で使う。
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # PPTXテンプレート生成
@@ -13,8 +13,8 @@ metadata:
 
 ## 構成
 
-- `templates/catalog.json` — 型カタログ75種（id / 用途 / スロット / 出典 / 実装状態）。**型の正本はここ**
-  - `implemented` 70種はレンダラー実装済み、`catalog_only` 5種（比喩図・経験曲線・同心円/成長曲線/成長矢印ロードマップ）は型として蓄積のみ。選ばれたら実装してから使う
+- `templates/catalog.json` — 型カタログ98種（id / 用途 / スロット / 出典 / 実装状態）。**型の正本はここ**
+  - `implemented` 93種はレンダラー実装済み、`catalog_only` 5種（比喩図・経験曲線・同心円/成長曲線/成長矢印ロードマップ）は型として蓄積のみ。選ばれたら実装してから使う
 - `rules/RULES.md` — ルール集（設計順序/リード文/箇条書き/強調と色/レイアウト/グラフ/表/表記/共通骨格/レビュー運用）。**ルールの正本はここ**。矛盾する出典は用途別に整理済み
 - `scripts/build_pptx.py` — デッキJSON → PPTX のレンダラー（python-pptx）
 - `scripts/lint_deck.py` — 機械チェック可能なルールの検査（箇条書き50字・句点・弱いリード文・漢字の開き・単位スペース・出所漏れ・スロット個数・見出しの縦読み表示）

@@ -10,3 +10,7 @@ research/x-posts/urls.txt
 *.pdf
 __pycache__/
 templates/sources/
+research/taku-ppt/images/
+research/taku-ppt/sheets/
+research/taku-ppt/posts.json
+research/foreign-firms/*.pdf

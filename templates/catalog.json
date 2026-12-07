@@ -1,5 +1,5 @@
 {
- "version": "0.3.0",
+ "version": "0.4.0",
  "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。status=catalog_only は型として蓄積済みだがレンダラー未実装（レイアウト仕様はuse_when/slots参照）。出典は research/x-posts/SOURCES.md。",
  "canvas": {
   "ratio": "16:9",
@@ -1165,6 +1165,341 @@
    },
    "sources": [
     "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "ring_framework",
+   "name": "円環フレームワーク",
+   "category": "図解",
+   "use_when": "中心概念＋円環セグメントで要素分解。右に説明リスト",
+   "slots": {
+    "center": "中心概念",
+    "items": "[{head, body}] 3〜6要素"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "hub_spoke",
+   "name": "ハブ＆スポーク",
+   "category": "図解",
+   "use_when": "中心から要素へ線で接続。順序も包含もなく関係だけ示す",
+   "slots": {
+    "center": "中心概念",
+    "items": "[{head, body}] 3〜6要素"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "four_panel_grid",
+   "name": "4点パネルグリッド",
+   "category": "図解",
+   "use_when": "軸のない2×2に対等な4項目。変化・方法・原則の提示",
+   "slots": {
+    "items": "[{head, body}] 4点"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "mirrored_comparison",
+   "name": "鏡像比較（中央軸）",
+   "category": "比較",
+   "use_when": "中央に観点ラベル、左右に2対象を鏡像配置",
+   "slots": {
+    "left_head": "左対象",
+    "right_head": "右対象",
+    "rows": "[{head, left, right}]"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "pricing_plans",
+   "name": "料金プラン比較",
+   "category": "比較",
+   "use_when": "プランを列に並べ価格を最大表示、推奨プランを強調",
+   "slots": {
+    "plans": "[{head, price, unit?, features[], recommended?}]"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "message_page",
+   "name": "メッセージ／ビジョンページ",
+   "category": "資料の枠",
+   "use_when": "理念・姿勢を伝える中盤ページ。挨拶・代表メッセージにも",
+   "slots": {
+    "label": "英字ラベル?",
+    "title": "キャッチコピー",
+    "body": "本文?",
+    "name": "署名?"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "photo_grid",
+   "name": "写真グリッド",
+   "category": "紹介",
+   "use_when": "写真を分割・グリッド配置。オフィス・拠点・製品紹介（色面は写真プレースホルダ）",
+   "slots": {
+    "items": "[{head, body?}]",
+    "cols": "列数?"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "donut_ratio",
+   "name": "単一比率ドーナツ",
+   "category": "グラフ",
+   "use_when": "1つの割合を主役にする。2つ並べて率の対比も",
+   "slots": {
+    "items": "[{head, value(%), body?, highlight?}] 1〜3個"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "kpi_dashboard",
+   "name": "KPIダッシュボード",
+   "category": "グラフ",
+   "use_when": "左に達成率ゲージ、右に推移グラフ。進捗報告",
+   "slots": {
+    "gauge": "{head, value(%)}",
+    "categories": "[項目]",
+    "series": "[{name, values}]"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）",
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "segment_rows",
+   "name": "セグメント行プロファイル",
+   "category": "紹介",
+   "use_when": "層ごとの人物像・特徴を行で描く。顧客セグメント・習熟度層",
+   "slots": {
+    "rows": "[{label?, head, body}] 3〜5行"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "numbers_grid",
+   "name": "大型数値グリッド（By the numbers）",
+   "category": "グラフ",
+   "use_when": "大きな数値＋1行説明を格子状に。調査結果の冒頭要約",
+   "slots": {
+    "items": "[{value, head, highlight?}]",
+    "cols": "列数?"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "contents_facts",
+   "name": "目次＋Fast facts",
+   "category": "資料の枠",
+   "use_when": "目次の右に大きな数字を併置",
+   "slots": {
+    "chapters": "[{head, page?}]",
+    "facts": "[{value, head}]",
+    "facts_head": "?"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "quote_page",
+   "name": "引用ページ",
+   "category": "紹介",
+   "use_when": "大きな引用符＋発言＋氏名・役職。章の締めや声の提示",
+   "slots": {
+    "quote": "発言",
+    "name": "氏名",
+    "role": "役職?"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "methodology",
+   "name": "調査概要（方法論）",
+   "category": "資料の枠",
+   "use_when": "特大n＋属性内訳。サーベイ資料の冒頭か巻末",
+   "slots": {
+    "n": "回答者数",
+    "n_label": "?",
+    "body": "方法の説明?",
+    "attributes": "[{head, body}]"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "findings_columns",
+   "name": "Nつの発見（列カード）",
+   "category": "要約",
+   "use_when": "冒頭サマリーを色帯の列カードで。巻末の提言と対にする",
+   "slots": {
+    "items": "[{head, body?}] 3〜6列"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "panel_chart",
+   "name": "黒パネル結論＋チャート",
+   "category": "グラフ",
+   "use_when": "左1/3に結論文、右2/3にチャート（BCG Slideshow基本型）",
+   "slots": {
+    "claim": "結論文",
+    "claim_body": "補足?",
+    "categories": "[項目]",
+    "series": "[{name, values}]"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "at_a_glance",
+   "name": "At a Glance要約",
+   "category": "要約",
+   "use_when": "デック1行＋三角マーカー箇条書き3点（Bain型）",
+   "slots": {
+    "deck": "1行要約?",
+    "bullets": "[{head, body?}] 3点目安"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "dumbbell",
+   "name": "ダンベル増分チャート",
+   "category": "グラフ",
+   "use_when": "◆—◆で「なし→あり」の増分を濃淡表示（McKinsey型）",
+   "slots": {
+    "rows": "[{head, from, to, label?}]",
+    "legend": "凡例?"
+   },
+   "sources": [
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "effect_arrow",
+   "name": "効果矢印",
+   "category": "因果",
+   "use_when": "現状→大きな矢印に変化量→結果。DX効果・コスト削減の訴求",
+   "slots": {
+    "before_head": "現状",
+    "before": "bullets",
+    "effect": "変化量",
+    "after_head": "結果",
+    "after": "bullets"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "expanding_circles",
+   "name": "拡大円（市場規模）",
+   "category": "グラフ",
+   "use_when": "小→大の円で規模の成長を示す",
+   "slots": {
+    "items": "[{head, value}] 3〜4個"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "team_grid",
+   "name": "チーム紹介グリッド",
+   "category": "紹介",
+   "use_when": "顔写真・氏名・役職・紹介文の複数人グリッド",
+   "slots": {
+    "members": "[{name, role?, body?}]",
+    "cols": "列数?"
+   },
+   "sources": [
+    "@taku_ppt 投稿画像の分類から抽出（2026-12-07）",
+    "外資コンサル公開資料の調査から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "screenshot_guide",
+   "name": "操作手順ガイド",
+   "category": "図解",
+   "use_when": "画面キャプチャ＋赤枠注釈＋番号付き手順。ツール導入・マニュアル",
+   "slots": {
+    "image_label": "画像の説明?",
+    "annotations": "[{head, x, y, w?}] 位置は0〜1",
+    "steps": "[{head, body?}]"
+   },
+   "sources": [
+    "@taku_ppt 過去投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "phase_detail",
+   "name": "フェーズ詳細ページ",
+   "category": "図解",
+   "use_when": "循環・工程の1要素を1枚に展開。全体図と色を対応させる連作",
+   "slots": {
+    "letter": "頭文字",
+    "phase_head": "フェーズ名",
+    "position": "現在地表示?",
+    "body": "解説?",
+    "points": "bullets"
+   },
+   "sources": [
+    "@taku_ppt 過去投稿画像の分類から抽出（2026-12-07）"
    ],
    "status": "implemented"
   }

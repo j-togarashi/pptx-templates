@@ -2,7 +2,7 @@
 
 スライドの「型（テンプレート）」と「ルール」を分けて蓄積し、PowerPointで直接編集できるネイティブPPTXを生成するスキルです。
 
-- **型カタログ** `templates/catalog.json` — よくあるスライドの型75種（70種はレンダラー実装済み、5種は蓄積のみ）
+- **型カタログ** `templates/catalog.json` — よくあるスライドの型98種（93種はレンダラー実装済み、5種は蓄積のみ）
 - **ルール集** `rules/RULES.md` — リード文・強調・グラフ・表・表記などの暗黙のルールを出典付きで整理
 - **レンダラー** `scripts/build_pptx.py` — デッキJSON（型＋スロット）→ PPTX（python-pptx、テキスト・図形・表・グラフはすべてネイティブオブジェクト）
 - **lint** `scripts/lint_deck.py` — 箇条書きの長さ・句点・弱いリード文・出所漏れなどを機械チェック
@@ -33,6 +33,11 @@ python3 scripts/build_pptx.py examples/showcase_deck.json out.pptx
 [carnot-tech/jinba-consulting-pptx-skill](https://github.com/carnot-tech/jinba-consulting-pptx-skill)
 の考え方を参考に、自前で再構成・実装したものです。同リポジトリは PolyForm Noncommercial
 ライセンスのため、コード・文章の転載はしていません。
+
+外資コンサル各社（McKinsey / BCG / Bain / Big4 / Accenture 等）が公式公開している
+レポートと、Xアカウント @taku_ppt の投稿画像も調査し、型の構造と作法を抽象化して
+取り込んでいます。各社の文章・図・デザインの転載はしていません。
+出典対応は `research/foreign-firms/SOURCES.md` と `research/taku-ppt/SOURCES.md`。
 
 ## ライセンス
 
