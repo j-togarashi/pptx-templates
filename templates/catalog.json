@@ -1,5 +1,5 @@
 {
- "version": "0.2.0",
+ "version": "0.3.0",
  "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。status=catalog_only は型として蓄積済みだがレンダラー未実装（レイアウト仕様はuse_when/slots参照）。出典は research/x-posts/SOURCES.md。",
  "canvas": {
   "ratio": "16:9",
@@ -993,6 +993,180 @@
     "taku:ロードマップ"
    ],
    "status": "catalog_only"
+  },
+  {
+   "id": "issue_map",
+   "name": "全体マップ（論点とページ対応）",
+   "category": "資料の枠",
+   "use_when": "論点と該当ページを冒頭で一望させる。本文10枚以下・論点1つでは置かない",
+   "slots": {
+    "rows": "[{head, body?, page?}] 3〜6行"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "section_agenda",
+   "name": "章扉（アジェンダ再掲）",
+   "category": "資料の枠",
+   "use_when": "本文11枚以上の章の区切り。章一覧を置き現在の章だけ強調",
+   "slots": {
+    "title": "章名",
+    "number": "章番号?",
+    "chapters": "[章名]",
+    "current": "現在の章index"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "back_cover",
+   "name": "裏表紙",
+   "category": "資料の枠",
+   "use_when": "締め。結論を残したまま質疑を受ける。出典・クレジットはここに1行",
+   "slots": {
+    "title": "締めの一文",
+    "body": "補足?",
+    "credit": "出典行?"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "chart_insight",
+   "name": "単一チャート＋意味合い",
+   "category": "グラフ",
+   "use_when": "左に棒グラフ、右にSo what。事実の図だけで終えない",
+   "slots": {
+    "categories": "[項目]",
+    "series": "[{name, values}]",
+    "insights": "bullets 2〜4点",
+    "insight_head": "見出し?"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "big_numbers",
+   "name": "大型数値＋読み取り",
+   "category": "グラフ",
+   "use_when": "数値を行に並べ右に読み取り。推移でなく水準を見せるとき",
+   "slots": {
+    "rows": "[{label, value, unit?, body?, highlight?}] 3〜5行"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "axis_table",
+   "name": "軸ボックスの表",
+   "category": "表",
+   "use_when": "行の名前を左の塗り箱で示し右に観点の列。何を・誰が・いつ・効果の比較",
+   "slots": {
+    "headers": "[列見出し]",
+    "rows": "[{head, cells[], highlight?}]"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "premise_conclusion",
+   "name": "前提→帰結の2カラム",
+   "category": "因果",
+   "use_when": "左に事実・前提、右に帰結。強い因果のときだけ三角を置く",
+   "slots": {
+    "left": "{head, bullets}",
+    "right": "{head, bullets}"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "issue_action",
+   "name": "課題と打ち手の対応",
+   "category": "因果",
+   "use_when": "課題と打ち手を行で対応させる",
+   "slots": {
+    "rows": "[{issue, action}] 3〜5行",
+    "left_head": "?",
+    "right_head": "?"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "claim_panel",
+   "name": "主張パネル＋根拠",
+   "category": "因果",
+   "use_when": "左の濃色パネルに主張、右に根拠。章の各論の入口",
+   "slots": {
+    "claim": "主張",
+    "claim_body": "補足?",
+    "bullets": "根拠 2〜4点"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "pillars",
+   "name": "提言の柱",
+   "category": "提言",
+   "use_when": "互いに独立した打ち手を柱として並べる。数は材料で決める",
+   "slots": {
+    "pillars": "[{head, bullets}] 2〜4本"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "decision",
+   "name": "意思決定ページ",
+   "category": "提言",
+   "use_when": "この会議で決める事項・選択肢・推奨・決めた後の進め方",
+   "slots": {
+    "decision": "決めること",
+    "options": "bullets",
+    "recommendation": "bullets",
+    "next": "bullets"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "appendix_divider",
+   "name": "付録の区切り",
+   "category": "資料の枠",
+   "use_when": "本編と付録の間に挟む区切り",
+   "slots": {
+    "title": "付録",
+    "body": "補足?"
+   },
+   "sources": [
+    "jinba-consulting-pptx-skill の型の考え方を参考に自前実装（2026-12-07）"
+   ],
+   "status": "implemented"
   }
  ]
 }

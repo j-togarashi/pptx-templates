@@ -13,6 +13,15 @@ LEAD_NG = ["下記に示す", "以下の通り", "整理しました", "につ�
 # 漢字で書く必要がない言葉（NG10）
 KANJI_NG = {"尚": "なお", "等": "など", "全て": "すべて", "又": "また",
             "例えば": "たとえば", "所謂": "いわゆる"}
+# AI臭ワード（高確度のものだけ。言い換えは rules/RULES.md K節）
+AI_SMELL = ["まさに", "いわば", "圧倒的に", "画期的", "革新的", "次世代の",
+            "と言っても過言ではない", "に他なりません", "シナジー", "シームレス",
+            "エンドツーエンド", "ブラッシュアップ", "寄り添い", "伴走し",
+            "さらなる高み", "変化の激しい時代", "現代において",
+            "することが可能です", "と言えるでしょう", "と考えられます",
+            "詳細は別途", "追ってご連絡", "今後検討してまいります",
+            "いかがでしたでしょうか", "ぜひご検討ください", "鍵となる", "肝となる"]
+PLACEHOLDER = ["Text ", "ラベル ", "TODO", "Lorem", "画像挿入予定"]
 
 
 def iter_texts(obj, path=""):
@@ -42,6 +51,12 @@ def lint(deck):
                     warnings.append(f"p.{idx} リード文に「{ng}」が含まれる（冗長表現、指摘メモ）")
             if len(title) > 60:
                 warnings.append(f"p.{idx} リード文が{len(title)}字。1〜2文・2行までに言い切る")
+            if title.rstrip().endswith(("です", "ます", "でした", "ました")):
+                warnings.append(f"p.{idx} タイトルは常体で言い切る（です・ますで終えない）")
+            if re.search(r"\d+つの|\d+段|\d+個の", title):
+                warnings.append(f"p.{idx} タイトルに中身の個数を入れない（数が軸になる）")
+            if "：" in title.split("\n")[0][:14] or ":" in title.split("\n")[0][:14]:
+                warnings.append(f"p.{idx} タイトルに「見出しラベル：」を前置きしない")
         # 箇条書き: 1ポチ1文・50字以内・句点なし（核心9）
         for path, text in iter_texts(slide):
             if "bullets" in path or path.endswith(".summary") or "summary[" in path:
@@ -74,6 +89,16 @@ def lint(deck):
                    "football_field", "tornado", "cost_curve", "survey_voices"):
             if not slide.get("source"):
                 warnings.append(f"p.{idx} [{tid}] 出所（source）がない")
+        # AI臭ワード・伏せ字
+        for path, text in iter_texts(slide):
+            for word in AI_SMELL:
+                if word in text:
+                    warnings.append(f"p.{idx} {path}: AI臭ワード「{word}」を素の言葉に置き換える")
+                    break
+            for word in PLACEHOLDER:
+                if word in text:
+                    errors.append(f"p.{idx} {path}: 伏せ字・仮置き「{word}」が残っている")
+                    break
         # 型ごとのスロット個数
         checks = [
             ("agenda", "items", 3, 6), ("message_bullets", "bullets", 2, 5),
@@ -88,7 +113,13 @@ def lint(deck):
                                 "文字を小さくせず分割か型変更を検討")
         if tid == "table" and len(slide.get("rows", [])) > 8:
             warnings.append(f"p.{idx} [table] 行数が{len(slide['rows'])}行（8行までが目安）")
-    # 見出しの縦読み材料を出す（核心3）
+    # 同じ型を3枚以上続けない
+    run = 1
+    for i in range(1, len(slides)):
+        run = run + 1 if slides[i].get("template") == slides[i - 1].get("template") else 1
+        if run == 3:
+            warnings.append(f"p.{i + 1} 同じ型（{slides[i].get('template')}）が3枚続いている。"
+                            "中身の違いに合わせて見せ方を変える")
     return errors, warnings, titles
 
 

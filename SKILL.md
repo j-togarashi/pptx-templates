@@ -1,8 +1,8 @@
 ---
 name: pptx-templates
-description: 蓄積したスライドテンプレート（型カタログ63種）とルール集から、PowerPoint上でテキスト・図形・表・グラフを直接編集できるネイティブPPTXを生成する。型（表紙/要約/ピラミッド/イシューツリー/3C/7S/バリューチェーン/マリメッコ/BCG/ウォーターフォール/トルネード/ガント/ロードマップ等58種実装済み）は templates/catalog.json、暗黙のルール（リード文・強調・グラフ・表・表記等）は rules/RULES.md に分けて蓄積し、デッキJSON（型＋スロット）から scripts/build_pptx.py で組み立て、scripts/lint_deck.py で機械チェックする。参考スライドや新しい型・ルールを渡されたら出典付きで追加して蓄積する。PPTX・スライド・提案資料・報告資料の作成依頼で使う。
+description: 蓄積したスライドテンプレート（型カタログ75種）とルール集から、PowerPoint上でテキスト・図形・表・グラフを直接編集できるネイティブPPTXを生成する。型（表紙/要約/ピラミッド/イシューツリー/3C/7S/バリューチェーン/マリメッコ/BCG/ウォーターフォール/トルネード/ガント/ロードマップ等70種実装済み）は templates/catalog.json、暗黙のルール（リード文・強調・グラフ・表・表記等）は rules/RULES.md に分けて蓄積し、デッキJSON（型＋スロット）から scripts/build_pptx.py で組み立て、scripts/lint_deck.py と scripts/check_layout.py で機械チェックする。参考スライドや新しい型・ルールを渡されたら出典付きで追加して蓄積する。PPTX・スライド・提案資料・報告資料の作成依頼で使う。
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # PPTXテンプレート生成
@@ -12,12 +12,13 @@ metadata:
 
 ## 構成
 
-- `templates/catalog.json` — 型カタログ63種（id / 用途 / スロット / 出典 / 実装状態）。**型の正本はここ**
-  - `implemented` 58種はレンダラー実装済み、`catalog_only` 5種（比喩図・経験曲線・同心円/成長曲線/成長矢印ロードマップ）は型として蓄積のみ。選ばれたら実装してから使う
+- `templates/catalog.json` — 型カタログ75種（id / 用途 / スロット / 出典 / 実装状態）。**型の正本はここ**
+  - `implemented` 70種はレンダラー実装済み、`catalog_only` 5種（比喩図・経験曲線・同心円/成長曲線/成長矢印ロードマップ）は型として蓄積のみ。選ばれたら実装してから使う
 - `rules/RULES.md` — ルール集（設計順序/リード文/箇条書き/強調と色/レイアウト/グラフ/表/表記/共通骨格/レビュー運用）。**ルールの正本はここ**。矛盾する出典は用途別に整理済み
 - `scripts/build_pptx.py` — デッキJSON → PPTX のレンダラー（python-pptx）
 - `scripts/lint_deck.py` — 機械チェック可能なルールの検査（箇条書き50字・句点・弱いリード文・漢字の開き・単位スペース・出所漏れ・スロット個数・見出しの縦読み表示）
 - `examples/sample_deck.json` — 基本14型のサンプル、`examples/showcase_deck.json` — 追加44型のショーケース
+- `references/workflow.md` — 作成の工程（定義→調査→ストーリーライン→組む→機械チェック→目視→フレッシュアイ・レビュー）
 - `references/adding-templates.md` — 新しい型・ルールの蓄積ルール
 - `research/x-posts/SOURCES.md` — 初期取り込みの出典（X投稿10件・画像80枚・長文記事1本）と抽出対応表
 
@@ -62,5 +63,6 @@ pdftoppm -png -r 80 /tmp/out.pdf /tmp/slide
 - 色・フォントは `theme` で差し替える（日本語 `font` / 英数字 `font_en` を分ける）。型のレンダラーに色を直書きしない。
 - フォントサイズは配布資料前提（タイトル23〜27pt・本文14pt前後・注/出所10pt台）。投影用は `theme.mode: "presentation"` として 32/24/18pt を目安にする。
 - 最終ページを「ご清聴ありがとうございました」だけにしない。本筋から外れるページは消さず「参考）」を付ける。
-- 新しい型・ルール・参考スライドを渡されたら `references/adding-templates.md` の手順で、出典付きでカタログ/ルール集に追加する。
+- 新しい型・ルール・参考スライドを渡されたら `references/workflow.md` — 作成の工程（定義→調査→ストーリーライン→組む→機械チェック→目視→フレッシュアイ・レビュー）
+- `references/adding-templates.md` の手順で、出典付きでカタログ/ルール集に追加する。
 - 会社テンプレート等の実ファイルは `templates/sources/` に置き、外部に送らない。
