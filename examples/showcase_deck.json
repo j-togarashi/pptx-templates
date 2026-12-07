@@ -2710,6 +2710,127 @@
      "body": "海外拠点へ同じ型で展開する"
     }
    ]
+  },
+  {
+   "template": "decision_flow",
+   "section": "流れ",
+   "title": "対象可否は条件を順に判定する",
+   "start": "判定開始",
+   "source": "サンプルデータ（架空）",
+   "steps": [
+    {
+     "question": "国内拠点のデータか",
+     "exit": {
+      "label": "NO",
+      "result": "対象外（海外拠点）",
+      "tone": "bad"
+     }
+    },
+    {
+     "question": "個人情報を含むか",
+     "exit": {
+      "label": "YES",
+      "result": "要審査（法務確認）",
+      "tone": "neutral"
+     },
+     "continue_label": "NO"
+    },
+    {
+     "question": "更新頻度は日次以上か",
+     "exit": {
+      "label": "NO",
+      "result": "月次バッチで対応",
+      "tone": "neutral"
+     }
+    }
+   ],
+   "final": "リアルタイム連携の対象"
+  },
+  {
+   "template": "do_dont_flow",
+   "section": "比較",
+   "title": "定義を決めるかどうかで、修正の連鎖が分かれる",
+   "axis_label": "月次レポート作成",
+   "source": "サンプルデータ（架空）",
+   "rows": [
+    {
+     "label": "決める",
+     "steps": [
+      "指標の定義を統一する",
+      "数字がずれない",
+      "修正と手戻りが減る"
+     ]
+    },
+    {
+     "label": "決めない",
+     "steps": [
+      "部門ごとに定義が違う",
+      "数字がずれる",
+      "修正と手戻りが増える"
+     ]
+    }
+   ]
+  },
+  {
+   "template": "issue_evidence",
+   "section": "本文",
+   "title": "手作業と定義の不統一が、現場の負担と不満を生んでいる",
+   "source": "サンプルデータ（架空）",
+   "issues": [
+    {
+     "head": "レポート作成が手作業",
+     "body": "集計から整形まで担当者の手作業で、月末に負荷が集中する"
+    },
+    {
+     "head": "指標の定義が部門ごとに違う",
+     "body": "同じ指標名で数字が食い違い、会議で前提確認に時間を取られる"
+    }
+   ],
+   "stats": [
+    {
+     "label": "月次レポート作成工数",
+     "value": "40時間",
+     "note": "全部門合計（架空）"
+    },
+    {
+     "label": "数字の食い違いによる差し戻し",
+     "value": "月6件",
+     "note": "直近3か月平均（架空）"
+    }
+   ]
+  },
+  {
+   "template": "question_page",
+   "section": "背景",
+   "question": "どうやって、数字の食い違いをなくすか"
+  },
+  {
+   "template": "allocation_donuts",
+   "section": "数値",
+   "title": "画面の配分は主要コンテンツを主役に置く",
+   "source": "サンプルデータ（架空）",
+   "items": [
+    {
+     "label": "主要コンテンツ",
+     "pct": 75,
+     "body": "結論と根拠を置く"
+    },
+    {
+     "label": "補助要素",
+     "pct": 25,
+     "body": "注釈と補足"
+    },
+    {
+     "label": "余白",
+     "pct": 15,
+     "body": "視線の休止点"
+    },
+    {
+     "label": "ナビゲーション",
+     "pct": 20,
+     "body": "現在地の表示"
+    }
+   ]
   }
  ]
 }

@@ -42,7 +42,7 @@ def lint(deck):
     for idx, slide in enumerate(slides, start=1):
         tid = slide.get("template", "?")
         title = slide.get("title", "")
-        if tid not in ("cover", "section", "agenda", "quote_page", "section_agenda", "back_cover", "appendix_divider") and not title:
+        if tid not in ("cover", "section", "agenda", "quote_page", "section_agenda", "back_cover", "appendix_divider", "question_page") and not title:
             errors.append(f"p.{idx} [{tid}] リード文（title）がない。スライドは必ずリード文から書く")
         if title:
             titles.append(title)

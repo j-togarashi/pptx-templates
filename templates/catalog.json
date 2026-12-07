@@ -1,6 +1,6 @@
 {
- "version": "0.5.0",
- "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。全98種レンダラー実装済み。出典は research/ 配下のSOURCES.md。",
+ "version": "0.6.0",
+ "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。全103種レンダラー実装済み。出典は research/ 配下のSOURCES.md。",
  "canvas": {
   "ratio": "16:9",
   "width_in": 13.333,
@@ -1500,6 +1500,81 @@
    },
    "sources": [
     "@taku_ppt 過去投稿画像の分類から抽出（2026-12-07）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "decision_flow",
+   "name": "判定フローチャート",
+   "category": "流れ",
+   "use_when": "YES/NOの条件分岐を順にたどり結論に振り分ける。税務・法務・稟議要否・対象可否の判定",
+   "slots": {
+    "title": "必須",
+    "start": "開始ラベル",
+    "steps": "{question,continue_label?,exit:{label,result,tone}}[]",
+    "final": "全条件通過時の結論"
+   },
+   "sources": [
+    "@taku_ppt 2025-02"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "do_dont_flow",
+   "name": "二択対比フロー",
+   "category": "比較",
+   "use_when": "やる/やらない、対応する/しないで因果の連鎖がどう分岐するか2行で対照",
+   "slots": {
+    "title": "必須",
+    "axis_label": "中央軸のラベル",
+    "rows": "{label,steps[]}×2"
+   },
+   "sources": [
+    "@taku_ppt 2025-05/06（2回出現）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "issue_evidence",
+   "name": "課題＋定量根拠",
+   "category": "本文",
+   "use_when": "左に課題の叙述、右に根拠数値カードを縦積み。提案資料の背景ページ",
+   "slots": {
+    "title": "必須",
+    "issues": "{head,body}[]",
+    "stats": "{label,value,note?}[]"
+   },
+   "sources": [
+    "@taku_ppt 2025-06"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "question_page",
+   "name": "問いかけページ",
+   "category": "導入",
+   "use_when": "章・節の冒頭で問いを1つだけ大きく提示し、次ページ以降で答える",
+   "slots": {
+    "question": "必須",
+    "label": "既定Question",
+    "section": "任意"
+   },
+   "sources": [
+    "@taku_ppt 2025-02（2回投稿）"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "allocation_donuts",
+   "name": "配分ドーナツ列",
+   "category": "数値",
+   "use_when": "複数要素の構成比・配分率を小さなドーナツの横並びで比較",
+   "slots": {
+    "title": "必須",
+    "items": "{label,pct,body?}×3〜4"
+   },
+   "sources": [
+    "@taku_ppt 2025-03"
    ],
    "status": "implemented"
   }
