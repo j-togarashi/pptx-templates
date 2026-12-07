@@ -222,7 +222,7 @@
    "category": "締め",
    "use_when": "最終スライド。結論再掲と誰がいつまでに何を",
    "slots": {
-    "summary": "必須",
+    "summary": "必須（文字列 or {head,body}[]）",
     "actions": "{who,what,when}[]"
    },
    "sources": [

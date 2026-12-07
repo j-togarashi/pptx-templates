@@ -79,7 +79,8 @@ def lint(deck):
                 break
         # 範囲はエヌダッシュ（暗黙11）: 20-30歳
         for path, text in iter_texts(slide):
-            if re.search(r"\d-\d", text) and "template" not in path:
+            cleaned = re.sub(r"\d{4}-\d{1,2}-\d{1,2}", "", text)
+            if re.search(r"\d-\d", cleaned) and "template" not in path:
                 warnings.append(f"p.{idx} {path}: 範囲はハイフンではなくエヌダッシュ（20–30）")
                 break
         # グラフ・表には注/出所（パーツ20）

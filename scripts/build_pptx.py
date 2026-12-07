@@ -245,7 +245,7 @@ def render_message_bullets(slide, theme, data, deck, page):
 def render_comparison(slide, theme, data, deck, page):
     y = header(slide, theme, data)
     col_w = (CONTENT_W - 0.4) / 2
-    panel_h = H - y - (1.6 if data.get("verdict") else 0.75)
+    panel_h = H - y - (1.95 if data.get("verdict") else 0.95)
     for i, key in enumerate(("left", "right")):
         side = data[key]
         x = MARGIN + i * (col_w + 0.4)
@@ -488,11 +488,14 @@ def render_matrix(slide, theme, data, deck, page):
 
 
 def render_next_actions(slide, theme, data, deck, page):
-    y = header(slide, theme, {"title": data.get("title", "まとめと次アクション")})
+    y = header(slide, theme, {**data, "title": data.get("title", "まとめと次アクション")})
     left_w = CONTENT_W * 0.46
     add_text(slide, theme, MARGIN, y, left_w, 0.45, "まとめ", size=17, bold=True,
              color=theme.c["accent"])
-    bullet_block(slide, theme, MARGIN, y + 0.55, left_w, data["summary"],
+    summary = data["summary"]
+    if isinstance(summary, str):
+        summary = [summary]
+    bullet_block(slide, theme, MARGIN, y + 0.55, left_w, summary,
                  gap=0.2, head_size=15.5, body_size=13.5)
     right_x = MARGIN + left_w + 0.55
     right_w = CONTENT_W - left_w - 0.55
@@ -2011,8 +2014,9 @@ def render_cycle(slide, theme, data, deck, page):
     add_text(slide, theme, cx - 1.05, cy - 0.62, 2.1, 1.25, data["goal"], size=15.5,
              bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER, line_spacing=1.3)
     # 左右に説明（左: 1と4、右: 2と3 を想定した4分割配置）
-    spots = [(MARGIN, y + 0.55, PP_ALIGN.LEFT), (W - MARGIN - 3.5, y + 0.55, PP_ALIGN.LEFT),
-             (W - MARGIN - 3.5, y + 3.35, PP_ALIGN.LEFT), (MARGIN, y + 3.35, PP_ALIGN.LEFT)]
+    # リングは右上→右下→左下→左上の時計回り。説明も同じ順に置く
+    spots = [(W - MARGIN - 3.5, y + 0.55, PP_ALIGN.LEFT), (W - MARGIN - 3.5, y + 3.35, PP_ALIGN.LEFT),
+             (MARGIN, y + 3.35, PP_ALIGN.LEFT), (MARGIN, y + 0.55, PP_ALIGN.LEFT)]
     for i, ph in enumerate(phases[:4]):
         sx, sy, _ = spots[i]
         add_text(slide, theme, sx, sy, 3.5, 0.45, ph["head"], size=16, bold=True,
