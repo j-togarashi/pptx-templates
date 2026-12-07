@@ -2816,6 +2816,232 @@ def render_phase_detail(slide, theme, data, deck, page):
     bullet_block(slide, theme, bx, y + 2.0, CONTENT_W - 3.65, data.get("points", []),
                  gap=0.18, head_size=15.5, body_size=13, head_h=0.42, body_h=0.5)
 
+# --- 蓄積のみ5種の実装（2026-12-07） ---
+
+def render_metaphor(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    parts = data["parts"]
+    kind = data.get("metaphor", "iceberg")
+    shades = _shades(theme, max(len(parts), 3))
+    anchors = []
+    if kind == "stairs":
+        n = len(parts)
+        base_y = H - 1.15
+        step_w = 5.6 / n
+        for i in range(n):
+            step_h = 0.85 + i * (3.4 / max(n - 1, 1))
+            x = MARGIN + 0.3 + i * step_w
+            add_rect(slide, theme, x, base_y - step_h, step_w - 0.08, step_h,
+                     shades[len(shades) - 1 - i] if i < len(shades) else shades[-1])
+            anchors.append((x + step_w / 2, base_y - step_h))
+    elif kind == "road":
+        pts = [(MARGIN + 0.4, H - 1.3), (2.4, H - 2.2), (1.7, H - 3.3),
+               (3.4, H - 4.1), (5.6, y + 0.55)]
+        for i in range(len(pts) - 1):
+            add_line(slide, theme, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1],
+                     rgb("B4C9DA"), width=16)
+        for i in range(len(parts)):
+            t = i / max(len(parts) - 1, 1)
+            seg = min(int(t * (len(pts) - 1)), len(pts) - 2)
+            f = t * (len(pts) - 1) - seg
+            ax = pts[seg][0] + (pts[seg + 1][0] - pts[seg][0]) * f
+            ay = pts[seg][1] + (pts[seg + 1][1] - pts[seg][1]) * f
+            anchors.append((ax, ay))
+            add_circle(slide, theme, ax, ay, 0.34, theme.c["accent"])
+    else:  # iceberg
+        water_y = y + 1.55
+        add_rect(slide, theme, MARGIN, water_y, 6.0, 0.035, theme.c["accent"])
+        add_text(slide, theme, MARGIN, water_y - 0.42, 2.5, 0.35, "見えている部分",
+                 size=11.5, bold=True, color=theme.c["muted"])
+        add_poly(slide, theme, [(2.2, water_y), (3.35, y + 0.25), (4.5, water_y)],
+                 theme.c["accent"])
+        add_poly(slide, theme, [(1.55, water_y + 0.05), (5.2, water_y + 0.05),
+                                (4.45, H - 1.05), (2.35, H - 1.05)],
+                 shades[1])
+        add_poly(slide, theme, [(2.35, H - 1.05), (4.45, H - 1.05),
+                                (3.9, H - 0.92), (2.9, H - 0.92)], shades[0])
+        n = len(parts)
+        for i in range(n):
+            if i == 0:
+                anchors.append((3.35, y + 0.85))
+            else:
+                t = (i - 1) / max(n - 2, 1)
+                anchors.append((3.4 + (0.5 if i % 2 else -0.5),
+                                water_y + 0.75 + t * (H - water_y - 2.1)))
+    # 右側ラベル＋引き出し線
+    lx = 7.35
+    row_h = min(1.28, (H - y - 1.0) / len(parts))
+    for i, p in enumerate(parts):
+        ly = y + 0.25 + i * row_h
+        if i < len(anchors):
+            add_line(slide, theme, anchors[i][0], anchors[i][1], lx - 0.18, ly + 0.28,
+                     rgb("9FB2C4"), width=1.1)
+            add_circle(slide, theme, anchors[i][0], anchors[i][1], 0.16,
+                       theme.c["white"])
+        add_text(slide, theme, lx, ly, CONTENT_W - (lx - MARGIN), 0.45, p["label"],
+                 size=16.5, bold=True, color=theme.c["primary"])
+        if p.get("body"):
+            add_text(slide, theme, lx, ly + 0.44, CONTENT_W - (lx - MARGIN), row_h - 0.45,
+                     p["body"], size=12.5, color=theme.c["muted"], line_spacing=1.3)
+
+
+def render_experience_curve(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    pts = sorted(data["points"], key=lambda p: p["x"])
+    x0, x1 = MARGIN + 1.05, W - MARGIN - 2.6
+    y0, y1 = y + 0.55, H - 1.55  # y0=上, y1=下
+    lx_min = math.floor(math.log2(min(p["x"] for p in pts)))
+    lx_max = math.ceil(math.log2(max(p["x"] for p in pts)))
+    ly_min = math.floor(math.log2(min(p["y"] for p in pts)))
+    ly_max = math.ceil(math.log2(max(p["y"] for p in pts)))
+    if lx_max == lx_min:
+        lx_max += 1
+    if ly_max == ly_min:
+        ly_max += 1
+
+    def px(v):
+        return x0 + (math.log2(v) - lx_min) / (lx_max - lx_min) * (x1 - x0)
+
+    def py(v):
+        return y1 - (math.log2(v) - ly_min) / (ly_max - ly_min) * (y1 - y0)
+
+    # グリッド（2倍刻み＝等間隔が経験曲線の見せ方）
+    for e in range(lx_min, lx_max + 1):
+        gx = px(2 ** e)
+        add_line(slide, theme, gx, y0, gx, y1, rgb("D7E3EE"), width=1)
+        add_text(slide, theme, gx - 0.55, y1 + 0.12, 1.1, 0.32, f"{2 ** e:,}",
+                 size=11, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+    for e in range(ly_min, ly_max + 1):
+        gy = py(2 ** e)
+        add_line(slide, theme, x0, gy, x1, gy, rgb("D7E3EE"), width=1)
+        add_text(slide, theme, x0 - 1.0, gy - 0.16, 0.9, 0.32, f"{2 ** e:,}",
+                 size=11, color=theme.c["muted"], align=PP_ALIGN.RIGHT)
+    add_line(slide, theme, x0, y1, x1, y1, theme.c["muted"], width=1.5)
+    add_line(slide, theme, x0, y0, x0, y1, theme.c["muted"], width=1.5)
+    add_text(slide, theme, x0, y1 + 0.48, x1 - x0, 0.35,
+             data.get("x_label", "累積生産量（両対数）"), size=12, bold=True,
+             color=theme.c["primary"], align=PP_ALIGN.CENTER)
+    add_text(slide, theme, MARGIN, y0 - 0.42, 4.5, 0.35,
+             data.get("y_label", "単位コスト（両対数）"), size=12, bold=True,
+             color=theme.c["primary"])
+    # 回帰直線（対数空間）
+    xs = [math.log2(p["x"]) for p in pts]
+    ys = [math.log2(p["y"]) for p in pts]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    denom = sum((v - mx) ** 2 for v in xs) or 1
+    slope = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / denom
+    add_line(slide, theme, px(2 ** lx_min), py(2 ** (my + slope * (lx_min - mx))),
+             px(2 ** lx_max), py(2 ** (my + slope * (lx_max - mx))),
+             theme.c["accent"], width=2.75)
+    for p in pts:
+        add_circle(slide, theme, px(p["x"]), py(p["y"]), 0.19, theme.c["primary"])
+        if p.get("label"):
+            add_text(slide, theme, px(p["x"]) - 0.8, py(p["y"]) - 0.52, 1.6, 0.35,
+                     p["label"], size=11.5, bold=True, color=theme.c["primary"],
+                     align=PP_ALIGN.CENTER)
+    rate = (1 - 2 ** slope) * 100
+    bx = W - MARGIN - 2.35
+    add_rect(slide, theme, bx, y + 0.55, 2.35, 1.85, theme.c["light"], rounded=True)
+    add_text(slide, theme, bx + 0.22, y + 0.75, 1.95, 0.4, "習熟率", size=12.5,
+             bold=True, color=theme.c["muted"])
+    add_text(slide, theme, bx + 0.22, y + 1.1, 1.95, 0.65, f"−{rate:.0f}%",
+             size=30, bold=True, color=theme.c["primary"])
+    add_text(slide, theme, bx + 0.22, y + 1.82, 1.95, 0.5,
+             "累積量が2倍になる\nたびの単価低下", size=11,
+             color=theme.c["muted"], line_spacing=1.25)
+
+
+def render_concentric_roadmap(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    phases = data["phases"]
+    cx, cy = 3.55, y + 2.62
+    radii = [0.85, 1.55, 2.25, 2.85]
+    shades = [rgb("D7E3EE"), rgb("87A9C4"), rgb("35648F"), theme.c["primary"]]
+    # 外側から描く
+    for i in reversed(range(len(phases))):
+        r = radii[min(i, len(radii) - 1)]
+        add_circle(slide, theme, cx, cy, r * 2, shades[min(i, len(shades) - 1)])
+    for i, ph in enumerate(phases):
+        r = radii[min(i, len(radii) - 1)]
+        ly = cy - r + 0.16
+        tcol = theme.c["primary"] if i == 0 else theme.c["white"]
+        add_text(slide, theme, cx - 1.15, ly, 2.3, 0.4, ph["when"], size=13,
+                 bold=True, color=tcol, align=PP_ALIGN.CENTER)
+    items = [{"head": f"{ph['when']}｜{ph['head']}",
+              "body": "／".join(ph.get("bullets", []))} for ph in phases]
+    bullet_block(slide, theme, 7.15, y + 0.45, CONTENT_W - 6.55, items, gap=0.3,
+                 head_size=16, body_size=12.5, head_h=0.42, body_h=0.75)
+
+
+def render_growth_curve_roadmap(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    phases = data["phases"]
+    x0, x1 = MARGIN + 0.35, W - MARGIN - 0.35
+    base_y, top_y = H - 1.35, y + 2.05
+    # 成長曲線（指数カーブを折れ線で）
+    curve = []
+    for i in range(41):
+        t = i / 40
+        curve.append((x0 + t * (x1 - x0),
+                      base_y - (math.exp(2.2 * t) - 1) / (math.exp(2.2) - 1) * (base_y - top_y)))
+    for i in range(len(curve) - 1):
+        add_line(slide, theme, curve[i][0], curve[i][1], curve[i + 1][0],
+                 curve[i + 1][1], theme.c["accent"], width=3.5)
+    add_line(slide, theme, x0, base_y, x1, base_y, rgb("9FB2C4"), width=1.5)
+    n = len(phases)
+    col_w = (x1 - x0) / n
+    for i, ph in enumerate(phases):
+        t = (i + 0.5) / n
+        mx = x0 + t * (x1 - x0)
+        my = base_y - (math.exp(2.2 * t) - 1) / (math.exp(2.2) - 1) * (base_y - top_y)
+        add_circle(slide, theme, mx, my, 0.3, theme.c["primary"])
+        add_text(slide, theme, mx - 0.15, my - 0.17, 0.3, 0.34, str(i + 1), size=13,
+                 bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE)
+        card_x = x0 + i * col_w + 0.12
+        card_y = y + 0.1
+        add_line(slide, theme, mx, my - 0.2, card_x + col_w / 2 - 0.12, card_y + 1.62,
+                 rgb("9FB2C4"), width=1.1, dash="dash")
+        add_rect(slide, theme, card_x, card_y, col_w - 0.24, 1.62, theme.c["light"],
+                 rounded=True)
+        add_text(slide, theme, card_x + 0.2, card_y + 0.13, col_w - 0.64, 0.35,
+                 ph["when"], size=12.5, bold=True, color=theme.c["accent"])
+        add_text(slide, theme, card_x + 0.2, card_y + 0.47, col_w - 0.64, 0.5,
+                 ph["head"], size=15.5, bold=True, color=theme.c["primary"],
+                 line_spacing=1.15)
+        if ph.get("bullets"):
+            add_text(slide, theme, card_x + 0.2, card_y + 0.98, col_w - 0.64, 0.6,
+                     "\n".join(f"・{b}" for b in ph["bullets"][:2]), size=11.5,
+                     color=theme.c["muted"], line_spacing=1.3)
+
+
+def render_growth_arrow(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    phases = data["phases"]
+    n = len(phases)
+    # 背景の上向き矢印
+    add_line(slide, theme, 2.3, H - 1.0, 10.9, y + 0.95, rgb("D7E3EE"), width=34)
+    add_poly(slide, theme,
+             [(10.35, y + 0.25), (12.15, y + 0.55), (11.15, y + 2.15)],
+             rgb("D7E3EE"))
+    shades = _shades(theme, n)
+    row_h = min(1.32, (H - y - 1.35) / n)
+    for i, ph in enumerate(phases):
+        # 下から上へ積層（i=0 が最下段）
+        ry = H - 1.2 - (i + 1) * row_h
+        rx = MARGIN + 0.5 + i * 1.55
+        rw = 6.9 - i * 0.55
+        add_rect(slide, theme, rx, ry, rw, row_h - 0.16,
+                 shades[n - 1 - i], rounded=True)
+        tcol = theme.c["white"] if i >= n - 2 else theme.c["primary"]
+        add_text(slide, theme, rx + 0.28, ry + 0.14, 1.9, row_h - 0.3, ph["when"],
+                 size=15, bold=True, color=tcol, anchor=MSO_ANCHOR.MIDDLE,
+                 line_spacing=1.15)
+        add_text(slide, theme, rx + 2.25, ry + 0.14, rw - 2.5, row_h - 0.3,
+                 ph.get("body", ph.get("head", "")), size=13.5, color=tcol,
+                 anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.3)
+
+
 RENDERERS = {
     "cover": render_cover,
     "agenda": render_agenda,
@@ -2910,6 +3136,11 @@ RENDERERS = {
     "team_grid": render_team_grid,
     "screenshot_guide": render_screenshot_guide,
     "phase_detail": render_phase_detail,
+    "metaphor": render_metaphor,
+    "experience_curve": render_experience_curve,
+    "concentric_roadmap": render_concentric_roadmap,
+    "growth_curve_roadmap": render_growth_curve_roadmap,
+    "growth_arrow": render_growth_arrow,
 }
 
 NO_FOOTER = {"cover", "section", "section_agenda", "back_cover", "appendix_divider", "message_page", "quote_page"}

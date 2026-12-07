@@ -1,6 +1,6 @@
 {
- "version": "0.4.0",
- "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。status=catalog_only は型として蓄積済みだがレンダラー未実装（レイアウト仕様はuse_when/slots参照）。出典は research/x-posts/SOURCES.md。",
+ "version": "0.5.0",
+ "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。全98種レンダラー実装済み。出典は research/ 配下のSOURCES.md。",
  "canvas": {
   "ratio": "16:9",
   "width_in": 13.333,
@@ -323,7 +323,7 @@
    "sources": [
     "McK:絵解き"
    ],
-   "status": "catalog_only"
+   "status": "implemented"
   },
   {
    "id": "survey_voices",
@@ -844,7 +844,7 @@
    "sources": [
     "パーツ20"
    ],
-   "status": "catalog_only"
+   "status": "implemented"
   },
   {
    "id": "roadmap_matrix",
@@ -964,7 +964,7 @@
    "sources": [
     "taku:ロードマップ"
    ],
-   "status": "catalog_only"
+   "status": "implemented"
   },
   {
    "id": "growth_curve_roadmap",
@@ -978,7 +978,7 @@
    "sources": [
     "taku:ロードマップ"
    ],
-   "status": "catalog_only"
+   "status": "implemented"
   },
   {
    "id": "growth_arrow",
@@ -992,7 +992,7 @@
    "sources": [
     "taku:ロードマップ"
    ],
-   "status": "catalog_only"
+   "status": "implemented"
   },
   {
    "id": "issue_map",
