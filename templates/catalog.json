@@ -1,6 +1,6 @@
 {
- "version": "0.6.0",
- "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。全103種レンダラー実装済み。出典は research/ 配下のSOURCES.md。",
+ "version": "0.7.0",
+ "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。全104種レンダラー実装済み（自由描画含む）。出典は research/ 配下のSOURCES.md。",
  "canvas": {
   "ratio": "16:9",
   "width_in": 13.333,
@@ -1575,6 +1575,20 @@
    },
    "sources": [
     "@taku_ppt 2025-03"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "freeform",
+   "name": "自由描画（核の1枚）",
+   "category": "図解",
+   "use_when": "資料の核になる概念図・全体像。型に当てはめず内容から図を設計する。定型部分は型、核は自由描画",
+   "slots": {
+    "title": "必須",
+    "shapes": "{kind:rect|circle|text|line|arrow,x,y,w,h,text,fill,color,size,bold,align,x2,y2}[]（座標インチ、色はテーマキーかHEX）"
+   },
+   "sources": [
+    "実地検証 2026-12-07（全部を型で作ると核が伝わらない）"
    ],
    "status": "implemented"
   }

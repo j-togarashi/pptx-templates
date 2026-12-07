@@ -3212,6 +3212,44 @@ def render_allocation_donuts(slide, theme, data, deck, page):
                      align=PP_ALIGN.CENTER)
 
 
+# --- 自由描画（型に当てはめない核の1枚用、2026-12-07） ---
+
+def render_freeform(slide, theme, data, deck, page):
+    """shapes: [{kind: rect|circle|text|line|arrow, x,y,w,h, text, fill, color, size, bold, align, x2,y2}]
+    座標はインチ。色はテーマキー名（primary/accent/light/muted/white/text）かHEX。
+    核になる概念図は型に当てはめず、内容から図を設計してここに描く。"""
+    y = header(slide, theme, data)
+
+    def col(v, default=None):
+        if v is None:
+            return default
+        return theme.c.get(v) or rgb(v)
+
+    for sh in data["shapes"]:
+        kind = sh["kind"]
+        if kind in ("line", "arrow"):
+            add_line(slide, theme, sh["x"], sh["y"], sh["x2"], sh["y2"],
+                     col(sh.get("color"), theme.c["muted"]),
+                     width=sh.get("width", 1.75), dash=sh.get("dash"),
+                     arrow=(kind == "arrow"))
+            continue
+        x, yy, w, h = sh["x"], sh["y"], sh.get("w", 1), sh.get("h", 0.5)
+        if kind == "rect":
+            add_rect(slide, theme, x, yy, w, h, col(sh.get("fill"), theme.c["light"]),
+                     rounded=sh.get("rounded", True),
+                     line=col(sh.get("line")))
+        elif kind == "circle":
+            add_circle(slide, theme, x + w / 2, yy + h / 2, min(w, h),
+                       col(sh.get("fill"), theme.c["accent"]))
+        if sh.get("text"):
+            align = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER,
+                     "right": PP_ALIGN.RIGHT}.get(sh.get("align", "center"), PP_ALIGN.CENTER)
+            add_text(slide, theme, x + 0.08, yy, w - 0.16, h, sh["text"],
+                     size=sh.get("size", 14), bold=sh.get("bold", False),
+                     color=col(sh.get("color"), theme.c["text"]),
+                     align=align, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.2)
+
+
 RENDERERS = {
     "cover": render_cover,
     "agenda": render_agenda,
@@ -3316,6 +3354,7 @@ RENDERERS = {
     "issue_evidence": render_issue_evidence,
     "question_page": render_question_page,
     "allocation_donuts": render_allocation_donuts,
+    "freeform": render_freeform,
 }
 
 NO_FOOTER = {"cover", "section", "section_agenda", "back_cover", "appendix_divider", "message_page", "quote_page", "question_page"}
