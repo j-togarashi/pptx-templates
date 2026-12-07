@@ -1,6 +1,7 @@
 ---
 name: pptx-templates
 description: 蓄積したスライドテンプレート（型カタログ75種）とルール集から、PowerPoint上でテキスト・図形・表・グラフを直接編集できるネイティブPPTXを生成する。型（表紙/要約/ピラミッド/イシューツリー/3C/7S/バリューチェーン/マリメッコ/BCG/ウォーターフォール/トルネード/ガント/ロードマップ等70種実装済み）は templates/catalog.json、暗黙のルール（リード文・強調・グラフ・表・表記等）は rules/RULES.md に分けて蓄積し、デッキJSON（型＋スロット）から scripts/build_pptx.py で組み立て、scripts/lint_deck.py と scripts/check_layout.py で機械チェックする。参考スライドや新しい型・ルールを渡されたら出典付きで追加して蓄積する。PPTX・スライド・提案資料・報告資料の作成依頼で使う。
+license: MIT
 metadata:
   version: "0.3.0"
 ---

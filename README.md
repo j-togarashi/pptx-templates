@@ -33,3 +33,7 @@ python3 scripts/build_pptx.py examples/showcase_deck.json out.pptx
 [carnot-tech/jinba-consulting-pptx-skill](https://github.com/carnot-tech/jinba-consulting-pptx-skill)
 の考え方を参考に、自前で再構成・実装したものです。同リポジトリは PolyForm Noncommercial
 ライセンスのため、コード・文章の転載はしていません。
+
+## ライセンス
+
+MIT（[LICENSE](LICENSE) を参照）
