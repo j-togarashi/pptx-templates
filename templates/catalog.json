@@ -1,0 +1,998 @@
+{
+ "version": "0.2.0",
+ "description": "よくあるスライドの型カタログ。ルールは rules/RULES.md に分離。status=catalog_only は型として蓄積済みだがレンダラー未実装（レイアウト仕様はuse_when/slots参照）。出典は research/x-posts/SOURCES.md。",
+ "canvas": {
+  "ratio": "16:9",
+  "width_in": 13.333,
+  "height_in": 7.5
+ },
+ "common_slots": {
+  "section": "任意・左上の章ラベル（例: ■ 2. 市場と競合の現状）",
+  "tag": "任意・右上の状態タグ（討議用/案/参考）",
+  "source": "任意・左下の出所",
+  "note": "任意・左下の注（前提・定義）",
+  "notes": "任意・スピーカーノーツ"
+ },
+ "templates": [
+  {
+   "id": "cover",
+   "name": "表紙",
+   "category": "導入",
+   "use_when": "デッキの1枚目",
+   "slots": {
+    "title": "必須",
+    "subtitle": "任意",
+    "meta": "任意（日付・宛先・作成者）"
+   },
+   "sources": [
+    "既存"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "agenda",
+   "name": "アジェンダ",
+   "category": "導入",
+   "use_when": "章立てが3〜6個あるとき",
+   "slots": {
+    "items": "必須・文字列配列（3〜6）",
+    "title": "任意"
+   },
+   "sources": [
+    "既存"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "section",
+   "name": "章扉",
+   "category": "導入",
+   "use_when": "章の切り替わり",
+   "slots": {
+    "title": "必須",
+    "number": "任意",
+    "subtitle": "任意"
+   },
+   "sources": [
+    "既存"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "message_bullets",
+   "name": "結論＋箇条書き",
+   "category": "本文",
+   "use_when": "1スライド1メッセージの基本形。タイトル＝結論（リード文）",
+   "slots": {
+    "title": "必須",
+    "message": "任意",
+    "bullets": "必須・{head,body}配列（3〜5）"
+   },
+   "sources": [
+    "既存",
+    "指摘"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "comparison",
+   "name": "2列比較",
+   "category": "比較",
+   "use_when": "現行vs提案、A案vsB案",
+   "slots": {
+    "title": "必須",
+    "left": "{head,bullets[]}",
+    "right": "{head,bullets[]}",
+    "verdict": "任意・結論バー"
+   },
+   "sources": [
+    "既存",
+    "核心:比較"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "three_cards",
+   "name": "3カード",
+   "category": "本文",
+   "use_when": "施策・論点・特徴を3つ並べる",
+   "slots": {
+    "title": "必須",
+    "cards": "{head,body}×3"
+   },
+   "sources": [
+    "既存"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "kpi",
+   "name": "KPI・大きな数字",
+   "category": "数値",
+   "use_when": "成果・規模・目標を数字で見せる",
+   "slots": {
+    "title": "必須",
+    "metrics": "{value,label,note?}×2〜4"
+   },
+   "sources": [
+    "既存"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "process",
+   "name": "プロセス（横ステップ）",
+   "category": "流れ",
+   "use_when": "手順・フェーズ3〜5段階",
+   "slots": {
+    "title": "必須",
+    "steps": "{head,body}×3〜5"
+   },
+   "sources": [
+    "既存",
+    "核心:順序"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "timeline",
+   "name": "タイムライン",
+   "category": "流れ",
+   "use_when": "時期とマイルストーン",
+   "slots": {
+    "title": "必須",
+    "events": "{when,head,body?}×3〜6"
+   },
+   "sources": [
+    "既存",
+    "図解20-05"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "table",
+   "name": "表（比較表）",
+   "category": "数値",
+   "use_when": "項目×観点の整理。選択肢の違いを一目で",
+   "slots": {
+    "title": "必須",
+    "headers": "必須",
+    "rows": "必須",
+    "note": "任意"
+   },
+   "sources": [
+    "既存",
+    "図解20-01",
+    "McK:表33%"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "bar_chart",
+   "name": "棒グラフ",
+   "category": "数値",
+   "use_when": "カテゴリの差を見せる。項目名が長ければ横棒",
+   "slots": {
+    "title": "必須",
+    "categories": "必須",
+    "series": "{name,values[]}",
+    "highlight": "任意・注目カテゴリindex",
+    "annotation": "任意・差の札"
+   },
+   "sources": [
+    "既存",
+    "核心8"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "layers",
+   "name": "レイヤー図（構成図）",
+   "category": "図解",
+   "use_when": "システム構成を層で示す",
+   "slots": {
+    "title": "必須",
+    "layers": "{head,items[]}×2〜5"
+   },
+   "sources": [
+    "既存"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "matrix",
+   "name": "2×2マトリクス（象限）",
+   "category": "図解",
+   "use_when": "2軸で分類・優先順位付け",
+   "slots": {
+    "title": "必須",
+    "x_label": "必須",
+    "y_label": "必須",
+    "quadrants": "{head,body}×4"
+   },
+   "sources": [
+    "既存",
+    "図解20-02"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "next_actions",
+   "name": "まとめ＋次アクション",
+   "category": "締め",
+   "use_when": "最終スライド。結論再掲と誰がいつまでに何を",
+   "slots": {
+    "summary": "必須",
+    "actions": "{who,what,when}[]"
+   },
+   "sources": [
+    "既存",
+    "NG3"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "exec_summary",
+   "name": "エグゼクティブサマリー",
+   "category": "導入",
+   "use_when": "偉い人はこの1枚しか読まない。要旨は文で",
+   "slots": {
+    "title": "必須",
+    "rows": "{label,head,body}×3〜4（現状/課題/打ち手/効果）"
+   },
+   "sources": [
+    "パーツ20",
+    "McK:要旨"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "pyramid",
+   "name": "ピラミッド構造",
+   "category": "本文",
+   "use_when": "結論はこれ、根拠は3つ",
+   "slots": {
+    "title": "必須",
+    "conclusion": "必須",
+    "reasons": "{head,evidence[]}×3"
+   },
+   "sources": [
+    "核心:ピラミッド",
+    "図解20-07",
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "profile_card",
+   "name": "個票（顧客像・事例）",
+   "category": "本文",
+   "use_when": "1対象1枚、全部同じ形で並べる。顧客像・国別・事例別",
+   "slots": {
+    "title": "必須",
+    "quote": "任意・本人の本音",
+    "left": "{head,body}",
+    "right": "{head,body}[]"
+   },
+   "sources": [
+    "McK:個票21%"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "customer_journey",
+   "name": "カスタマージャーニー",
+   "category": "流れ",
+   "use_when": "気持ちの上下と、各場面の打ち手",
+   "slots": {
+    "title": "必須",
+    "steps": "{head,emotion(-2..2),action?}[]"
+   },
+   "sources": [
+    "McK:個票"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "as_is_to_be",
+   "name": "現状とあるべき姿",
+   "category": "比較",
+   "use_when": "同じ登場人物を左右両方に置くのがコツ",
+   "slots": {
+    "title": "必須",
+    "actors": "任意",
+    "left": "{head,bullets[]}",
+    "right": "{head,bullets[]}",
+    "actions": "任意・下部の打ち手"
+   },
+   "sources": [
+    "McK:絵解き"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "metaphor",
+   "name": "比喩の図",
+   "category": "図解",
+   "use_when": "氷山・道・階段など絵1枚で構造を一望。部位にラベルを付け線で結ぶ",
+   "slots": {
+    "title": "必須",
+    "metaphor": "必須（iceberg/road/stairs等）",
+    "parts": "{label,body}[]"
+   },
+   "sources": [
+    "McK:絵解き"
+   ],
+   "status": "catalog_only"
+  },
+  {
+   "id": "survey_voices",
+   "name": "アンケート＋声",
+   "category": "数値",
+   "use_when": "数字でどれだけ、声でなぜ",
+   "slots": {
+    "title": "必須",
+    "categories": "必須",
+    "values": "必須",
+    "n": "任意・回答数",
+    "voices": "文字列×2〜3"
+   },
+   "sources": [
+    "McK:グラフ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "argument_table",
+   "name": "論証テーブル",
+   "category": "数値",
+   "use_when": "左から右へ読むと結論まで1本の筋。右端は意味合い欄、基準行は灰色",
+   "slots": {
+    "title": "必須",
+    "headers": "必須（最後は意味合い）",
+    "rows": "必須",
+    "baseline_row": "任意・灰色にする行index"
+   },
+   "sources": [
+    "McK:表"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "hypothesis_validation",
+   "name": "仮説と検証",
+   "category": "比較",
+   "use_when": "調べる前の仮説（左・白）と答え（右・濃色）を同じ行数で",
+   "slots": {
+    "title": "必須",
+    "rows": "{hypothesis,finding}[]"
+   },
+   "sources": [
+    "McK:表"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "evaluation_table",
+   "name": "評価表（ハーベイボール/○×）",
+   "category": "比較",
+   "use_when": "印の濃さで評価。推奨列をハイライト、価格行を下に",
+   "slots": {
+    "title": "必須",
+    "options": "必須・案の配列",
+    "criteria": "{head,scores[0..4]}[]",
+    "recommended": "任意・推奨index",
+    "price_row": "任意"
+   },
+   "sources": [
+    "McK:○×比較",
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "heatmap",
+   "name": "ヒートマップ",
+   "category": "数値",
+   "use_when": "濃淡で偏りを見つける。濃い領域を優先",
+   "slots": {
+    "title": "必須",
+    "row_labels": "必須",
+    "col_labels": "必須",
+    "values": "2次元配列"
+   },
+   "sources": [
+    "核心8",
+    "図解20-15"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "issue_tree",
+   "name": "イシューツリー",
+   "category": "図解",
+   "use_when": "答えるべき問いをMECEに分解。末端に効果量を付けると強い",
+   "slots": {
+    "title": "必須",
+    "root": "必須",
+    "branches": "{head,children[{head,effect?}]}[]"
+   },
+   "sources": [
+    "図解20-03",
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "kpi_tree",
+   "name": "KPIツリー",
+   "category": "図解",
+   "use_when": "目標を現場指標へ落とす（売上=客数×単価）",
+   "slots": {
+    "title": "必須",
+    "root": "必須",
+    "branches": "{head,children[{head,note?}]}[]"
+   },
+   "sources": [
+    "図解20-20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "decomposition_tree",
+   "name": "分解ツリー",
+   "category": "図解",
+   "use_when": "全体を漏れなく重ならずに分ける。末端に件数と割合",
+   "slots": {
+    "title": "必須",
+    "root": "必須",
+    "branches": "{head,children[{head,value?}]}[]"
+   },
+   "sources": [
+    "McK:フレームワーク"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "workflow_flow",
+   "name": "業務フロー",
+   "category": "流れ",
+   "use_when": "仕事の順序と詰まり（滞留）を示す",
+   "slots": {
+    "title": "必須",
+    "steps": "{head,note?}[]",
+    "bottleneck": "任意・詰まりindex"
+   },
+   "sources": [
+    "図解20-04"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "swimlane",
+   "name": "スイムレーン",
+   "category": "流れ",
+   "use_when": "担当ごとの流れ。レーンをまたぐ受け渡しが見える",
+   "slots": {
+    "title": "必須",
+    "lanes": "必須・担当配列",
+    "steps": "{lane,head}[]（順序順）"
+   },
+   "sources": [
+    "図解20-16"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "logic_model",
+   "name": "ロジックモデル",
+   "category": "図解",
+   "use_when": "投入→活動→成果→影響。どこで成果が出るか",
+   "slots": {
+    "title": "必須",
+    "stages": "{head,body}×4",
+    "highlight": "任意"
+   },
+   "sources": [
+    "図解20-18"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "causal_loop",
+   "name": "因果ループ",
+   "category": "図解",
+   "use_when": "要因が互いに強め合う好循環を可視化",
+   "slots": {
+    "title": "必須",
+    "nodes": "{head}×3〜4",
+    "caption": "任意"
+   },
+   "sources": [
+    "図解20-17",
+    "核心:因果"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "venn",
+   "name": "ベン図",
+   "category": "図解",
+   "use_when": "共通点と違い。重なりが狙い目",
+   "slots": {
+    "title": "必須",
+    "left": "{head,body}",
+    "right": "{head,body}",
+    "common": "必須・共通部分"
+   },
+   "sources": [
+    "図解20-08"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "funnel",
+   "name": "ファネル",
+   "category": "図解",
+   "use_when": "段階ごとの離脱（認知→検討→商談→受注）",
+   "slots": {
+    "title": "必須",
+    "stages": "{head,value?}×3〜5"
+   },
+   "sources": [
+    "核心8",
+    "図解20-06"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "three_c",
+   "name": "3C分析",
+   "category": "図解",
+   "use_when": "顧客・競合・自社、中央に勝ち筋",
+   "slots": {
+    "title": "必須",
+    "customer": "{bullets[]}",
+    "competitor": "{bullets[]}",
+    "company": "{bullets[]}",
+    "win": "必須・勝ち筋"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "seven_s",
+   "name": "マッキンゼーの7S",
+   "category": "図解",
+   "use_when": "組織のハード（戦略・構造・仕組み）とソフト（スタイル・人材・スキル）、中央に共通の価値観",
+   "slots": {
+    "title": "必須",
+    "items": "{head,status}×6（戦略/組織構造/仕組み/スキル/人材/スタイル）",
+    "center": "任意"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "value_chain",
+   "name": "バリューチェーン",
+   "category": "図解",
+   "use_when": "支援活動（上）と主活動（下）、費用割合と競合比の強さ",
+   "slots": {
+    "title": "必須",
+    "support": "文字列[]",
+    "primary": "{head,cost_pct,strength(0..4)}[]",
+    "highlight": "任意"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "matrix_plot",
+   "name": "2×2マトリクス（プロット）",
+   "category": "図解",
+   "use_when": "施策を番号付きで位置に置く。右上=すぐやる",
+   "slots": {
+    "title": "必須",
+    "x_label": "必須",
+    "y_label": "必須",
+    "quadrant_labels": "文字列×4",
+    "items": "{label,x(0..1),y(0..1)}[]"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "bubble_chart",
+   "name": "バブルチャート",
+   "category": "数値",
+   "use_when": "3つの数字を1枚で（x・y・円の大きさ）。目安線と注釈付き",
+   "slots": {
+    "title": "必須",
+    "x_label": "必須",
+    "y_label": "必須",
+    "points": "{label,x,y,size,highlight?}[]",
+    "x_range": "任意",
+    "y_range": "任意"
+   },
+   "sources": [
+    "核心8",
+    "パーツ20",
+    "McK:2軸マップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "bcg_matrix",
+   "name": "BCGマトリクス",
+   "category": "図解",
+   "use_when": "花形・問題児・金のなる木・負け犬。資金の移動を矢印で",
+   "slots": {
+    "title": "必須",
+    "points": "{label,x(相対シェア),y(成長率),size}[]"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "nine_box",
+   "name": "GE・マッキンゼー9ブロック",
+   "category": "図解",
+   "use_when": "4つの箱で足りない時の9つ。投資/選んで投資/回収・撤退で色分け",
+   "slots": {
+    "title": "必須",
+    "x_label": "必須",
+    "y_label": "必須",
+    "points": "{label,col(0..2),row(0..2),size}[]"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "marimekko",
+   "name": "マリメッコ図（面積図）",
+   "category": "数値",
+   "use_when": "幅=市場の大きさ、高さ=シェア。狙う区画を枠で囲む",
+   "slots": {
+    "title": "必須",
+    "columns": "{head,total,segments[{label,pct,highlight?}]}[]"
+   },
+   "sources": [
+    "McK:攻め筋の面積図",
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "line_chart",
+   "name": "折れ線グラフ",
+   "category": "数値",
+   "use_when": "時系列の変化を語る。主役1本を濃く、他は灰、直接ラベル",
+   "slots": {
+    "title": "必須",
+    "categories": "必須",
+    "series": "{name,values[]}",
+    "highlight": "任意・主役index"
+   },
+   "sources": [
+    "核心8",
+    "図解20-12"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "slope_chart",
+   "name": "スロープグラフ",
+   "category": "数値",
+   "use_when": "2時点の変化を2本の縦線だけで。順位の入れ替わりが見える",
+   "slots": {
+    "title": "必須",
+    "left_label": "必須",
+    "right_label": "必須",
+    "items": "{label,left,right,highlight?}[]"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "stacked_bar",
+   "name": "積み上げ棒／100%積み上げ棒",
+   "category": "数値",
+   "use_when": "全体と構成比を同時／割合の移り変わり。合計ラベルを上に",
+   "slots": {
+    "title": "必須",
+    "categories": "必須",
+    "series": "{name,values[]}",
+    "percent": "任意・100%化",
+    "totals": "任意"
+   },
+   "sources": [
+    "図解20-13",
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "pie_chart",
+   "name": "円グラフ",
+   "category": "数値",
+   "use_when": "全体に占める割合。項目は5つまで、それ以上は棒に",
+   "slots": {
+    "title": "必須",
+    "items": "{label,value}[]"
+   },
+   "sources": [
+    "核心8"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "waterfall",
+   "name": "ウォーターフォール（滝）",
+   "category": "数値",
+   "use_when": "増減の内訳。決算説明の定番。増は青、減は橙、始点終点は濃色",
+   "slots": {
+    "title": "必須",
+    "start": "{label,value}",
+    "deltas": "{label,value}[]",
+    "end_label": "必須"
+   },
+   "sources": [
+    "核心8",
+    "図解20-09",
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "pareto",
+   "name": "パレート図",
+   "category": "数値",
+   "use_when": "重点課題を絞り込む。上位2項目に集中",
+   "slots": {
+    "title": "必須",
+    "items": "{label,value}[]（降順）"
+   },
+   "sources": [
+    "図解20-10"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "scatter",
+   "name": "散布図",
+   "category": "数値",
+   "use_when": "二つの指標の関係を見る",
+   "slots": {
+    "title": "必須",
+    "x_label": "必須",
+    "y_label": "必須",
+    "points": "{x,y,label?}[]"
+   },
+   "sources": [
+    "図解20-14"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "football_field",
+   "name": "フットボールフィールド",
+   "category": "数値",
+   "use_when": "算定方法ごとの価値の幅と提示額ライン（買収資料）",
+   "slots": {
+    "title": "必須",
+    "rows": "{head,note?,low,high}[]",
+    "marker": "{label,value}"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "tornado",
+   "name": "トルネード図（感度分析）",
+   "category": "数値",
+   "use_when": "前提を1つずつ動かした時の振れ幅。影響の大きい順",
+   "slots": {
+    "title": "必須",
+    "base": "必須・基準値",
+    "rows": "{head,note?,low,high}[]"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "cost_curve",
+   "name": "コストカーブ（限界削減費用）",
+   "category": "数値",
+   "use_when": "幅=削減量、高さ=単価。マイナスは節約で元が取れる。どれから手を付けるか一目で",
+   "slots": {
+    "title": "必須",
+    "items": "{label,width,cost}[]（cost昇順）"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "experience_curve",
+   "name": "経験曲線",
+   "category": "数値",
+   "use_when": "生産量が2倍になるたび単価が一定率下がる（両対数）",
+   "slots": {
+    "title": "必須",
+    "points": "{x,y,label?}[]"
+   },
+   "sources": [
+    "パーツ20"
+   ],
+   "status": "catalog_only"
+  },
+  {
+   "id": "roadmap_matrix",
+   "name": "ロードマップ（時期×対象マトリクス）",
+   "category": "流れ",
+   "use_when": "時期の矢羽根の下に対象ごとの行。マスの濃淡で浸透度・力の入れ所",
+   "slots": {
+    "title": "必須",
+    "periods": "必須",
+    "rows": "{head,cells[0..3]}[]"
+   },
+   "sources": [
+    "McK:ロードマップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "gantt",
+   "name": "ガントチャート",
+   "category": "流れ",
+   "use_when": "横軸期間・縦軸業務。今日線・クリティカルパス・マイルストーン◆",
+   "slots": {
+    "title": "必須",
+    "periods": "必須",
+    "tasks": "{head,start,end,status(done/doing/critical)}[]",
+    "today": "任意・位置(0..1)",
+    "milestone": "任意"
+   },
+   "sources": [
+    "図解20-19",
+    "パーツ20",
+    "taku:ロードマップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "arrow_timeline",
+   "name": "アロータイムライン",
+   "category": "流れ",
+   "use_when": "大きな矢印上に期間とフェーズ。順番が明確な計画の全体像",
+   "slots": {
+    "title": "必須",
+    "events": "{when,head,body?}×3〜5"
+   },
+   "sources": [
+    "taku:ロードマップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "vertical_timeline",
+   "name": "縦型タイムライン",
+   "category": "流れ",
+   "use_when": "上から下へ。文章を横に広く使え説明量を確保",
+   "slots": {
+    "title": "必須",
+    "events": "{when,head,body?}×3〜5"
+   },
+   "sources": [
+    "taku:ロードマップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "phase_map",
+   "name": "フェーズマップ",
+   "category": "流れ",
+   "use_when": "4フェーズを2段ジグザグ。完了条件を明示",
+   "slots": {
+    "title": "必須",
+    "phases": "{when,head,body,done}×4"
+   },
+   "sources": [
+    "taku:ロードマップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "stair_steps",
+   "name": "階段型ステップ図",
+   "category": "流れ",
+   "use_when": "成熟ステップ。段ごとに番号・動詞・整備ポイント。成果の積み上がり",
+   "slots": {
+    "title": "必須",
+    "steps": "{head,en?,body?,points[]}×3〜5"
+   },
+   "sources": [
+    "taku:階段",
+    "taku:ステップアップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "cycle",
+   "name": "サイクル型",
+   "category": "流れ",
+   "use_when": "円環配置、中央に最終目標、各フェーズにOUTPUT。PDCA・反復改善",
+   "slots": {
+    "title": "必須",
+    "goal": "必須・中央",
+    "phases": "{when?,head,body,output}×4"
+   },
+   "sources": [
+    "taku:ロードマップ"
+   ],
+   "status": "implemented"
+  },
+  {
+   "id": "concentric_roadmap",
+   "name": "同心円拡大型ロードマップ",
+   "category": "流れ",
+   "use_when": "円弧を重ね事業領域が外へ広がる。中長期の成長計画",
+   "slots": {
+    "title": "必須",
+    "phases": "{when,head,bullets[]}×3"
+   },
+   "sources": [
+    "taku:ロードマップ"
+   ],
+   "status": "catalog_only"
+  },
+  {
+   "id": "growth_curve_roadmap",
+   "name": "成長曲線型ロードマップ",
+   "category": "流れ",
+   "use_when": "右肩上がり曲線に沿って到達時期とフェーズ。将来性・期待感",
+   "slots": {
+    "title": "必須",
+    "phases": "{when,head,bullets[]}×3〜4"
+   },
+   "sources": [
+    "taku:ロードマップ"
+   ],
+   "status": "catalog_only"
+  },
+  {
+   "id": "growth_arrow",
+   "name": "グロースアロー型",
+   "category": "流れ",
+   "use_when": "フェーズを積層し上向き矢印で貫く。創業→全国→海外",
+   "slots": {
+    "title": "必須",
+    "phases": "{when,body}×3"
+   },
+   "sources": [
+    "taku:ロードマップ"
+   ],
+   "status": "catalog_only"
+  }
+ ]
+}

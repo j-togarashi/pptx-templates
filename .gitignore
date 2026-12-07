@@ -1,0 +1,12 @@
+# 調査の生データ（他者の投稿本文・画像）は公開しない。SOURCES.md のみ残す
+research/x-posts/images/
+research/x-posts/sheets/
+research/x-posts/*.json
+research/x-posts/*.err
+research/x-posts/[0-9]*.md
+research/x-posts/urls.txt
+# 生成物・一時ファイル
+*.pptx
+*.pdf
+__pycache__/
+templates/sources/

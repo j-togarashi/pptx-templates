@@ -1,0 +1,2121 @@
+#!/usr/bin/env python3
+"""デッキJSON（型＋スロット）からネイティブ編集可能なPPTXを生成する。
+
+使い方: python3 build_pptx.py deck.json out.pptx
+型の一覧とスロット定義は ../templates/catalog.json が正本。
+新しい型を足すときは render_<id>() を実装して RENDERERS に登録する。
+"""
+import json
+import sys
+
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
+
+W, H = 13.333, 7.5
+MARGIN = 0.6
+CONTENT_W = W - MARGIN * 2
+
+DEFAULT_THEME = {
+    "primary": "0F2B46",
+    "accent": "1B9AAA",
+    "accent2": "F2A65A",
+    "light": "EEF3F6",
+    "text": "1C2733",
+    "muted": "5A6B7A",
+    "white": "FFFFFF",
+    "font": "Yu Gothic",
+    "font_en": "Arial",
+    "mode": "handout",
+}
+
+
+def rgb(hexstr):
+    return RGBColor.from_string(hexstr)
+
+
+class Theme:
+    def __init__(self, overrides=None):
+        merged = dict(DEFAULT_THEME)
+        merged.update(overrides or {})
+        self.font = merged.pop("font")
+        self.font_en = merged.pop("font_en")
+        self.mode = merged.pop("mode")
+        self.c = {k: rgb(v) for k, v in merged.items()}
+
+
+def _set_run(run, theme, size, bold, color):
+    f = run.font
+    f.name = theme.font
+    f.size = Pt(size)
+    f.bold = bold
+    f.color.rgb = color
+    # 日本語フォントは east asian typeface にも設定しないと PowerPoint で効かない
+    rpr = run._r.get_or_add_rPr()
+    # 英数字は欧文フォント、和文は和文フォント（NG9・暗黙17）
+    for tag, face in (("a:latin", theme.font_en), ("a:ea", theme.font), ("a:cs", theme.font_en)):
+        el = rpr.find(qn(tag))
+        if el is None:
+            el = rpr.makeelement(qn(tag), {})
+            rpr.append(el)
+        el.set("typeface", face)
+
+
+def add_text(slide, theme, x, y, w, h, text, size=16, bold=False, color=None,
+             align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, line_spacing=1.15):
+    box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    tf = box.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = anchor
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    lines = str(text).split("\n")
+    for i, line in enumerate(lines):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        p.alignment = align
+        p.line_spacing = line_spacing
+        run = p.add_run()
+        run.text = line
+        _set_run(run, theme, size, bold, color or theme.c["text"])
+    return box
+
+
+def add_rect(slide, theme, x, y, w, h, fill, rounded=False, line=None):
+    shape_type = MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE
+    sp = slide.shapes.add_shape(shape_type, Inches(x), Inches(y), Inches(w), Inches(h))
+    if rounded:
+        try:
+            sp.adjustments[0] = 0.06
+        except Exception:
+            pass
+    if fill is None:
+        sp.fill.background()
+    else:
+        sp.fill.solid()
+        sp.fill.fore_color.rgb = fill
+    if line is None:
+        sp.line.fill.background()
+    else:
+        sp.line.color.rgb = line
+        sp.line.width = Pt(1)
+    sp.shadow.inherit = False
+    return sp
+
+
+def add_circle(slide, theme, cx, cy, d, fill):
+    sp = slide.shapes.add_shape(
+        MSO_SHAPE.OVAL, Inches(cx - d / 2), Inches(cy - d / 2), Inches(d), Inches(d))
+    sp.fill.solid()
+    sp.fill.fore_color.rgb = fill
+    sp.line.fill.background()
+    sp.shadow.inherit = False
+    return sp
+
+
+def set_bg(slide, color):
+    fill = slide.background.fill
+    fill.solid()
+    fill.fore_color.rgb = color
+
+
+def header(slide, theme, data):
+    """本文スライド共通: 左バー＋タイトル（結論）＋任意の補足メッセージ。戻り値は本文開始Y。"""
+    if data.get("section"):
+        add_text(slide, theme, MARGIN, 0.18, 8, 0.3, f"■ {data['section']}",
+                 size=11, bold=True, color=theme.c["muted"])
+    if data.get("tag"):
+        add_rect(slide, theme, W - MARGIN - 1.1, 0.14, 1.1, 0.34, None,
+                 line=theme.c["muted"])
+        add_text(slide, theme, W - MARGIN - 1.1, 0.14, 1.1, 0.34, data["tag"],
+                 size=11, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE)
+    title = data.get("title", "")
+    lines = title.count("\n") + 1
+    add_rect(slide, theme, MARGIN, 0.52, 0.09, 0.62 if lines == 1 else 1.02,
+             theme.c["accent"])
+    add_text(slide, theme, MARGIN + 0.28, 0.48, CONTENT_W - 0.3,
+             0.75 if lines == 1 else 1.15, title,
+             size=27 if lines == 1 else 23, bold=True, color=theme.c["primary"],
+             anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+    rule_y = 1.28 if lines == 1 else 1.7
+    add_rect(slide, theme, MARGIN, rule_y, CONTENT_W, 0.022, theme.c["primary"])
+    y = rule_y + 0.14
+    if data.get("message"):
+        add_text(slide, theme, MARGIN + 0.28, y, CONTENT_W - 0.3, 0.45,
+                 data["message"], size=15, color=theme.c["muted"])
+        y += 0.55
+    return y + 0.15
+
+
+def footer(slide, theme, deck, page, data=None):
+    data = data or {}
+    lines = []
+    if data.get("note"):
+        lines.append(f"注：{data['note']}")
+    if data.get("source"):
+        lines.append(f"出所：{data['source']}")
+    if lines:
+        add_text(slide, theme, MARGIN, H - 0.78, 9.5, 0.62, "\n".join(lines),
+                 size=10, color=theme.c["muted"], line_spacing=1.25)
+    elif deck.get("footer"):
+        add_text(slide, theme, MARGIN, H - 0.42, 8, 0.3, deck["footer"],
+                 size=10, color=theme.c["muted"])
+    add_text(slide, theme, W - MARGIN - 0.6, H - 0.42, 0.6, 0.3, str(page),
+             size=10, color=theme.c["muted"], align=PP_ALIGN.RIGHT)
+
+
+def bullet_block(slide, theme, x, y, w, bullets, gap=0.28, head_size=17, body_size=14.5,
+                 head_h=0.44, body_h=0.62):
+    """bullets: 文字列 or {head, body} の配列。描画後のYを返す。"""
+    cy = y
+    for b in bullets:
+        if isinstance(b, str):
+            head, body = b, ""
+        else:
+            head, body = b.get("head", ""), b.get("body", "")
+        add_rect(slide, theme, x, cy + 0.09, 0.13, 0.13, theme.c["accent"])
+        if head:
+            add_text(slide, theme, x + 0.32, cy, w - 0.32, 0.42, head,
+                     size=head_size, bold=True, color=theme.c["text"])
+            cy += head_h
+        if body:
+            # 見出しなしのときは本文を主文として置く
+            add_text(slide, theme, x + 0.32, cy, w - 0.32, 0.75, body,
+                     size=body_size if head else head_size - 1.5,
+                     color=theme.c["muted"] if head else theme.c["text"],
+                     line_spacing=1.25)
+            cy += body_h if head else 0.52
+        cy += gap
+    return cy
+
+
+# --- 型レンダラー -----------------------------------------------------------
+
+def render_cover(slide, theme, data, deck, page):
+    set_bg(slide, theme.c["primary"])
+    add_rect(slide, theme, MARGIN, 2.05, 0.9, 0.1, theme.c["accent"])
+    add_text(slide, theme, MARGIN, 2.35, CONTENT_W, 1.9, data["title"],
+             size=42, bold=True, color=theme.c["white"], line_spacing=1.2)
+    if data.get("subtitle"):
+        add_text(slide, theme, MARGIN, 4.35, CONTENT_W, 0.7, data["subtitle"],
+                 size=19, color=theme.c["white"])
+    if data.get("meta"):
+        add_text(slide, theme, MARGIN, H - 0.95, CONTENT_W, 0.4, data["meta"],
+                 size=13, color=theme.c["white"])
+
+
+def render_agenda(slide, theme, data, deck, page):
+    y = header(slide, theme, {"title": data.get("title", "アジェンダ")})
+    items = data["items"]
+    row_h = min(0.92, (H - y - 0.7) / max(len(items), 1))
+    for i, item in enumerate(items):
+        cy = y + i * row_h
+        add_circle(slide, theme, MARGIN + 0.32, cy + row_h / 2, 0.52, theme.c["primary"])
+        add_text(slide, theme, MARGIN + 0.06, cy + row_h / 2 - 0.21, 0.52, 0.42,
+                 str(i + 1), size=17, bold=True, color=theme.c["white"],
+                 align=PP_ALIGN.CENTER)
+        add_text(slide, theme, MARGIN + 0.95, cy, CONTENT_W - 1.0, row_h, item,
+                 size=19, bold=True, anchor=MSO_ANCHOR.MIDDLE)
+        if i < len(items) - 1:
+            add_rect(slide, theme, MARGIN + 0.95, cy + row_h - 0.01,
+                     CONTENT_W - 1.0, 0.014, theme.c["light"])
+
+
+def render_section(slide, theme, data, deck, page):
+    set_bg(slide, theme.c["primary"])
+    if data.get("number"):
+        add_text(slide, theme, MARGIN, 1.7, CONTENT_W, 1.2, str(data["number"]),
+                 size=54, bold=True, color=theme.c["accent"])
+    add_text(slide, theme, MARGIN, 3.05, CONTENT_W, 1.2, data["title"],
+             size=38, bold=True, color=theme.c["white"])
+    if data.get("subtitle"):
+        add_text(slide, theme, MARGIN, 4.3, CONTENT_W, 0.6, data["subtitle"],
+                 size=17, color=theme.c["white"])
+
+
+def render_message_bullets(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    bullet_block(slide, theme, MARGIN + 0.1, y + 0.15, CONTENT_W - 0.2, data["bullets"])
+
+
+def render_comparison(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    col_w = (CONTENT_W - 0.4) / 2
+    panel_h = H - y - (1.6 if data.get("verdict") else 0.75)
+    for i, key in enumerate(("left", "right")):
+        side = data[key]
+        x = MARGIN + i * (col_w + 0.4)
+        head_color = theme.c["muted"] if i == 0 else theme.c["accent"]
+        add_rect(slide, theme, x, y, col_w, panel_h, theme.c["light"], rounded=True)
+        add_rect(slide, theme, x, y, col_w, 0.68, head_color, rounded=True)
+        add_rect(slide, theme, x, y + 0.34, col_w, 0.34, head_color)
+        add_text(slide, theme, x + 0.3, y, col_w - 0.6, 0.68, side["head"],
+                 size=18, bold=True, color=theme.c["white"], anchor=MSO_ANCHOR.MIDDLE)
+        bullet_block(slide, theme, x + 0.3, y + 0.95, col_w - 0.6,
+                     side.get("bullets", []), gap=0.16, head_size=15.5, body_size=13.5)
+    if data.get("verdict"):
+        vy = y + panel_h + 0.25
+        add_rect(slide, theme, MARGIN, vy, CONTENT_W, 0.62, theme.c["primary"], rounded=True)
+        add_text(slide, theme, MARGIN + 0.3, vy, CONTENT_W - 0.6, 0.62, data["verdict"],
+                 size=16, bold=True, color=theme.c["white"], anchor=MSO_ANCHOR.MIDDLE)
+
+
+def render_three_cards(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    cards = data["cards"]
+    gap = 0.35
+    card_w = (CONTENT_W - gap * (len(cards) - 1)) / len(cards)
+    card_h = H - y - 0.85
+    for i, card in enumerate(cards):
+        x = MARGIN + i * (card_w + gap)
+        add_rect(slide, theme, x, y, card_w, card_h, theme.c["light"], rounded=True)
+        add_rect(slide, theme, x, y, card_w, 0.12, theme.c["accent"])
+        add_text(slide, theme, x + 0.3, y + 0.35, card_w - 0.6, 0.5, f"0{i + 1}",
+                 size=15, bold=True, color=theme.c["accent"])
+        add_text(slide, theme, x + 0.3, y + 0.85, card_w - 0.6, 0.95, card["head"],
+                 size=20, bold=True, color=theme.c["primary"], line_spacing=1.2)
+        add_text(slide, theme, x + 0.3, y + 1.62, card_w - 0.6, card_h - 1.85,
+                 card.get("body", ""), size=14.5, color=theme.c["muted"], line_spacing=1.35)
+
+
+def render_kpi(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    metrics = data["metrics"]
+    gap = 0.35
+    card_w = (CONTENT_W - gap * (len(metrics) - 1)) / len(metrics)
+    card_h = 3.1
+    cy = y + 0.55
+    for i, m in enumerate(metrics):
+        x = MARGIN + i * (card_w + gap)
+        add_rect(slide, theme, x, cy, card_w, card_h, theme.c["light"], rounded=True)
+        value = str(m["value"])
+        value_size = 42 if len(value) <= 6 else 33 if len(value) <= 9 else 27
+        add_text(slide, theme, x + 0.2, cy + 0.5, card_w - 0.4, 0.95, value,
+                 size=value_size, bold=True, color=theme.c["accent"],
+                 align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        add_text(slide, theme, x + 0.25, cy + 1.6, card_w - 0.5, 0.6, m["label"],
+                 size=16, bold=True, align=PP_ALIGN.CENTER)
+        if m.get("note"):
+            add_text(slide, theme, x + 0.25, cy + 2.25, card_w - 0.5, 0.7, m["note"],
+                     size=12.5, color=theme.c["muted"], align=PP_ALIGN.CENTER,
+                     line_spacing=1.3)
+
+
+def render_process(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    steps = data["steps"]
+    gap = 0.55
+    card_w = (CONTENT_W - gap * (len(steps) - 1)) / len(steps)
+    card_h = 3.3
+    cy = y + 0.6
+    for i, step in enumerate(steps):
+        x = MARGIN + i * (card_w + gap)
+        add_rect(slide, theme, x, cy, card_w, card_h, theme.c["light"], rounded=True)
+        add_circle(slide, theme, x + card_w / 2, cy + 0.62, 0.66, theme.c["accent"])
+        add_text(slide, theme, x + card_w / 2 - 0.33, cy + 0.62 - 0.24, 0.66, 0.48,
+                 str(i + 1), size=19, bold=True, color=theme.c["white"],
+                 align=PP_ALIGN.CENTER)
+        add_text(slide, theme, x + 0.22, cy + 1.15, card_w - 0.44, 0.85, step["head"],
+                 size=17, bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER,
+                 line_spacing=1.2)
+        add_text(slide, theme, x + 0.22, cy + 2.0, card_w - 0.44, card_h - 2.15,
+                 step.get("body", ""), size=13, color=theme.c["muted"],
+                 align=PP_ALIGN.CENTER, line_spacing=1.3)
+        if i < len(steps) - 1:
+            add_text(slide, theme, x + card_w - 0.02, cy + card_h / 2 - 0.3, gap + 0.04,
+                     0.6, "›", size=30, bold=True, color=theme.c["accent"],
+                     align=PP_ALIGN.CENTER)
+
+
+def render_timeline(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    events = data["events"]
+    line_y = y + 1.55
+    add_rect(slide, theme, MARGIN + 0.2, line_y, CONTENT_W - 0.4, 0.035, theme.c["light"])
+    col_w = CONTENT_W / len(events)
+    for i, ev in enumerate(events):
+        cx = MARGIN + col_w * i + col_w / 2
+        add_text(slide, theme, cx - col_w / 2 + 0.1, line_y - 0.95, col_w - 0.2, 0.5,
+                 ev["when"], size=16, bold=True, color=theme.c["accent"],
+                 align=PP_ALIGN.CENTER)
+        add_circle(slide, theme, cx, line_y + 0.017, 0.24, theme.c["accent"])
+        add_text(slide, theme, cx - col_w / 2 + 0.12, line_y + 0.45, col_w - 0.24, 0.8,
+                 ev["head"], size=15.5, bold=True, align=PP_ALIGN.CENTER, line_spacing=1.2)
+        if ev.get("body"):
+            add_text(slide, theme, cx - col_w / 2 + 0.12, line_y + 1.3, col_w - 0.24, 1.3,
+                     ev["body"], size=12.5, color=theme.c["muted"],
+                     align=PP_ALIGN.CENTER, line_spacing=1.3)
+
+
+def _style_cell(cell, theme, text, size, bold, color, fill, align=PP_ALIGN.LEFT):
+    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+    cell.margin_left = Inches(0.16)
+    cell.margin_right = Inches(0.12)
+    cell.margin_top = Inches(0.04)
+    cell.margin_bottom = Inches(0.04)
+    cell.fill.solid()
+    cell.fill.fore_color.rgb = fill
+    tf = cell.text_frame
+    tf.word_wrap = True
+    tf.text = ""
+    p = tf.paragraphs[0]
+    p.alignment = align
+    p.line_spacing = 1.15
+    run = p.add_run()
+    run.text = str(text)
+    _set_run(run, theme, size, bold, color)
+
+
+def render_table(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    headers = data["headers"]
+    rows = data["rows"]
+    n_rows, n_cols = len(rows) + 1, len(headers)
+    table_h = min(0.58 * n_rows, H - y - 1.0)
+    shape = slide.shapes.add_table(n_rows, n_cols, Inches(MARGIN), Inches(y + 0.1),
+                                   Inches(CONTENT_W), Inches(table_h))
+    table = shape.table
+    widths = data.get("col_widths")
+    if widths and len(widths) == n_cols:
+        total = sum(widths)
+        for i, wgt in enumerate(widths):
+            table.columns[i].width = Inches(CONTENT_W * wgt / total)
+    else:
+        # 1列目は項目名として少し広く
+        first = CONTENT_W * 0.26 if n_cols > 1 else CONTENT_W
+        rest = (CONTENT_W - first) / max(n_cols - 1, 1)
+        for i in range(n_cols):
+            table.columns[i].width = Inches(first if i == 0 else rest)
+    for j, htxt in enumerate(headers):
+        _style_cell(table.cell(0, j), theme, htxt, 14.5, True,
+                    theme.c["white"], theme.c["primary"])
+    for i, row in enumerate(rows):
+        fill = theme.c["white"] if i % 2 == 0 else theme.c["light"]
+        for j, val in enumerate(row):
+            _style_cell(table.cell(i + 1, j), theme, val, 13.5, j == 0,
+                        theme.c["text"], fill)
+    if data.get("note"):
+        add_text(slide, theme, MARGIN, y + 0.1 + table_h + 0.18, CONTENT_W, 0.4,
+                 data["note"], size=11.5, color=theme.c["muted"])
+
+
+def render_bar_chart(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    chart_data = CategoryChartData()
+    chart_data.categories = data["categories"]
+    for s in data["series"]:
+        chart_data.add_series(s["name"], s["values"])
+    shape = slide.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(MARGIN), Inches(y + 0.1),
+        Inches(CONTENT_W - 1.2), Inches(H - y - 1.15), chart_data)
+    chart = shape.chart
+    chart.has_title = False
+    chart.has_legend = len(data["series"]) > 1
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+        chart.legend.font.size = Pt(12)
+        chart.legend.font.name = theme.font
+    palette = [theme.c["accent"], theme.c["primary"], theme.c["accent2"], theme.c["muted"]]
+    for i, series in enumerate(chart.series):
+        series.format.fill.solid()
+        series.format.fill.fore_color.rgb = palette[i % len(palette)]
+    for axis in (chart.category_axis, chart.value_axis):
+        axis.tick_labels.font.size = Pt(12)
+        axis.tick_labels.font.name = theme.font
+        axis.tick_labels.font.color.rgb = theme.c["muted"]
+    chart.value_axis.has_major_gridlines = False  # 目盛線は削る（核心6・NG6）
+    if data.get("note"):
+        add_text(slide, theme, MARGIN, H - 0.85, CONTENT_W, 0.4, data["note"],
+                 size=11.5, color=theme.c["muted"])
+
+
+def render_layers(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    layers = data["layers"]
+    gap = 0.22
+    row_h = min(1.05, (H - y - 0.8 - gap * (len(layers) - 1)) / len(layers))
+    label_w = 2.7
+    for i, layer in enumerate(layers):
+        cy = y + 0.1 + i * (row_h + gap)
+        add_rect(slide, theme, MARGIN, cy, label_w, row_h, theme.c["primary"], rounded=True)
+        add_text(slide, theme, MARGIN + 0.25, cy, label_w - 0.5, row_h, layer["head"],
+                 size=16, bold=True, color=theme.c["white"], anchor=MSO_ANCHOR.MIDDLE,
+                 line_spacing=1.2)
+        items = layer.get("items", [])
+        if items:
+            area_x = MARGIN + label_w + 0.3
+            area_w = CONTENT_W - label_w - 0.3
+            chip_gap = 0.22
+            chip_w = (area_w - chip_gap * (len(items) - 1)) / len(items)
+            for j, item in enumerate(items):
+                cx = area_x + j * (chip_w + chip_gap)
+                add_rect(slide, theme, cx, cy, chip_w, row_h, theme.c["light"],
+                         rounded=True)
+                add_text(slide, theme, cx + 0.15, cy, chip_w - 0.3, row_h, item,
+                         size=14, bold=True, color=theme.c["primary"],
+                         align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.2)
+
+
+def render_matrix(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    quads = data["quadrants"]
+    grid_x, grid_y = MARGIN + 0.75, y + 0.15
+    grid_w, grid_h = CONTENT_W - 1.5, H - y - 1.35
+    cell_w, cell_h = grid_w / 2 - 0.09, grid_h / 2 - 0.09
+    fills = [theme.c["light"], theme.c["accent"], theme.c["light"], theme.c["light"]]
+    for i, q in enumerate(quads):
+        cx = grid_x + (i % 2) * (cell_w + 0.18)
+        cy = grid_y + (i // 2) * (cell_h + 0.18)
+        add_rect(slide, theme, cx, cy, cell_w, cell_h, fills[i], rounded=True)
+        head_color = theme.c["white"] if i == 1 else theme.c["primary"]
+        body_color = theme.c["white"] if i == 1 else theme.c["muted"]
+        add_text(slide, theme, cx + 0.3, cy + 0.25, cell_w - 0.6, 0.5, q["head"],
+                 size=18, bold=True, color=head_color)
+        add_text(slide, theme, cx + 0.3, cy + 0.85, cell_w - 0.6, cell_h - 1.05,
+                 q.get("body", ""), size=13.5, color=body_color, line_spacing=1.35)
+    add_text(slide, theme, grid_x, grid_y + grid_h + 0.12, grid_w, 0.4,
+             f"→ {data['x_label']}", size=13, bold=True, color=theme.c["muted"],
+             align=PP_ALIGN.CENTER)
+    # 縦軸ラベルは左に横書きで置く（回転テキストは編集時に扱いにくいため）
+    add_text(slide, theme, MARGIN - 0.15, grid_y, 0.85, grid_h,
+             f"↑\n{data['y_label']}", size=13, bold=True, color=theme.c["muted"],
+             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.3)
+
+
+def render_next_actions(slide, theme, data, deck, page):
+    y = header(slide, theme, {"title": data.get("title", "まとめと次アクション")})
+    left_w = CONTENT_W * 0.46
+    add_text(slide, theme, MARGIN, y, left_w, 0.45, "まとめ", size=17, bold=True,
+             color=theme.c["accent"])
+    bullet_block(slide, theme, MARGIN, y + 0.55, left_w, data["summary"],
+                 gap=0.2, head_size=15.5, body_size=13.5)
+    right_x = MARGIN + left_w + 0.55
+    right_w = CONTENT_W - left_w - 0.55
+    add_text(slide, theme, right_x, y, right_w, 0.45, "次アクション", size=17,
+             bold=True, color=theme.c["accent"])
+    cy = y + 0.55
+    for a in data["actions"]:
+        add_rect(slide, theme, right_x, cy, right_w, 0.92, theme.c["light"], rounded=True)
+        add_text(slide, theme, right_x + 0.28, cy + 0.12, right_w - 0.56, 0.45,
+                 a["what"], size=15.5, bold=True)
+        add_text(slide, theme, right_x + 0.28, cy + 0.52, right_w - 0.56, 0.35,
+                 f"{a.get('who', '')}　{a.get('when', '')}".strip(),
+                 size=12.5, color=theme.c["muted"])
+        cy += 1.08
+
+
+# --- 追加型レンダラー（X投稿10件の取り込み、2026-12-07） -------------------
+import math
+
+from pptx.enum.shapes import MSO_CONNECTOR
+
+
+def add_line(slide, theme, x1, y1, x2, y2, color=None, width=1.25, dash=None, arrow=False):
+    conn = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(x1), Inches(y1),
+                                      Inches(x2), Inches(y2))
+    conn.line.color.rgb = color or theme.c["muted"]
+    conn.line.width = Pt(width)
+    conn.shadow.inherit = False
+    if dash or arrow:
+        ln = conn.line._get_or_add_ln()
+        if dash:
+            d = ln.makeelement(qn("a:prstDash"), {"val": dash})
+            ln.append(d)
+        if arrow:
+            tail = ln.makeelement(qn("a:tailEnd"), {"type": "triangle", "w": "med", "len": "med"})
+            ln.append(tail)
+    return conn
+
+
+def add_poly(slide, theme, points, fill, line=None):
+    """points: [(x,y),...] inch座標の多角形（ネイティブ図形）"""
+    builder = slide.shapes.build_freeform(Inches(points[0][0]), Inches(points[0][1]))
+    builder.add_line_segments([(Inches(x), Inches(y)) for x, y in points[1:]], close=True)
+    sp = builder.convert_to_shape()
+    if fill is None:
+        sp.fill.background()
+    else:
+        sp.fill.solid()
+        sp.fill.fore_color.rgb = fill
+    if line is None:
+        sp.line.fill.background()
+    else:
+        sp.line.color.rgb = line
+        sp.line.width = Pt(1)
+    sp.shadow.inherit = False
+    return sp
+
+
+def _arc_points(cx, cy, r, start_deg, end_deg, steps=24):
+    return [(cx + r * math.cos(math.radians(start_deg + (end_deg - start_deg) * i / steps)),
+             cy + r * math.sin(math.radians(start_deg + (end_deg - start_deg) * i / steps)))
+            for i in range(steps + 1)]
+
+
+def add_harvey(slide, theme, cx, cy, d, score, color=None):
+    """ハーベイボール: score 0〜4 の塗り（0=白, 4=全塗り）"""
+    color = color or theme.c["primary"]
+    circ = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx - d / 2), Inches(cy - d / 2),
+                                  Inches(d), Inches(d))
+    circ.shadow.inherit = False
+    if score >= 4:
+        circ.fill.solid(); circ.fill.fore_color.rgb = color
+        circ.line.fill.background()
+        return
+    circ.fill.solid(); circ.fill.fore_color.rgb = theme.c["white"]
+    circ.line.color.rgb = color; circ.line.width = Pt(1.25)
+    if score > 0:
+        frac = score / 4
+        pts = [(cx, cy)] + _arc_points(cx, cy, d / 2, -90, -90 + frac * 360)
+        add_poly(slide, theme, pts, color)
+
+
+def _box(slide, theme, x, y, w, h, head, body="", fill=None, head_color=None,
+         body_color=None, head_size=16, body_size=12.5, align=PP_ALIGN.LEFT, line=None):
+    add_rect(slide, theme, x, y, w, h, fill if fill is not None else theme.c["light"],
+             rounded=True, line=line)
+    pad = 0.22
+    add_text(slide, theme, x + pad, y + 0.14, w - pad * 2, 0.55, head, size=head_size,
+             bold=True, color=head_color or theme.c["primary"], align=align, line_spacing=1.15)
+    if body:
+        add_text(slide, theme, x + pad, y + 0.68, w - pad * 2, h - 0.8, body,
+                 size=body_size, color=body_color or theme.c["muted"], align=align,
+                 line_spacing=1.3)
+
+
+def render_exec_summary(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    rows = data["rows"]
+    row_h = min(1.18, (H - y - 0.85) / len(rows))
+    for i, r in enumerate(rows):
+        cy = y + 0.1 + i * row_h
+        if i:
+            add_rect(slide, theme, MARGIN, cy - 0.04, CONTENT_W, 0.014, theme.c["light"])
+        add_rect(slide, theme, MARGIN, cy + 0.08, 0.42, 0.42, theme.c["primary"])
+        add_text(slide, theme, MARGIN, cy + 0.08, 0.42, 0.42, str(i + 1), size=15,
+                 bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE)
+        add_text(slide, theme, MARGIN + 0.62, cy + 0.08, 1.55, 0.45, r["label"], size=15,
+                 bold=True, color=theme.c["muted"])
+        is_last = i == len(rows) - 1
+        add_text(slide, theme, MARGIN + 2.3, cy, CONTENT_W - 2.4, 0.55, r["head"], size=19,
+                 bold=True, color=theme.c["accent"] if is_last else theme.c["text"])
+        if r.get("body"):
+            add_text(slide, theme, MARGIN + 2.3, cy + 0.52, CONTENT_W - 2.4, 0.45,
+                     r["body"], size=13.5, color=theme.c["muted"])
+
+
+def render_pyramid(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    add_rect(slide, theme, 3.4, y + 0.05, W - 6.8, 0.78, theme.c["primary"], rounded=True)
+    add_text(slide, theme, 3.4, y + 0.05, W - 6.8, 0.78, data["conclusion"], size=20,
+             bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER,
+             anchor=MSO_ANCHOR.MIDDLE)
+    add_text(slide, theme, MARGIN, y + 0.2, 1.2, 0.4, "結論", size=12, bold=True,
+             color=theme.c["muted"])
+    reasons = data["reasons"]
+    gap = 0.35
+    col_w = (CONTENT_W - gap * (len(reasons) - 1)) / len(reasons)
+    ry = y + 1.35
+    add_line(slide, theme, W / 2, y + 0.83, W / 2, ry - 0.22, theme.c["muted"])
+    centers = [MARGIN + i * (col_w + gap) + col_w / 2 for i in range(len(reasons))]
+    add_line(slide, theme, centers[0], ry - 0.22, centers[-1], ry - 0.22, theme.c["muted"])
+    add_text(slide, theme, MARGIN, ry + 0.15, 1.2, 0.4, "理由", size=12, bold=True,
+             color=theme.c["muted"])
+    for i, r in enumerate(reasons):
+        x = MARGIN + i * (col_w + gap)
+        add_line(slide, theme, centers[i], ry - 0.22, centers[i], ry, theme.c["muted"])
+        add_rect(slide, theme, x, ry, col_w, 0.72, theme.c["white"], line=theme.c["primary"])
+        add_text(slide, theme, x + 0.15, ry, col_w - 0.3, 0.72, r["head"], size=16.5,
+                 bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+        ey = ry + 0.95
+        for ev in r.get("evidence", []):
+            add_rect(slide, theme, x, ey, col_w, 1.02, theme.c["light"], rounded=True)
+            add_text(slide, theme, x + 0.2, ey + 0.1, col_w - 0.4, 0.85, ev, size=13.5,
+                     align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.3)
+            ey += 1.16
+    add_text(slide, theme, MARGIN, ry + 1.15, 1.2, 0.4, "根拠", size=12, bold=True,
+             color=theme.c["muted"])
+
+
+def _tree(slide, theme, data, root_fill=None):
+    y = header(slide, theme, data)
+    branches = data["branches"]
+    root_w, root_h = 2.9, 1.5
+    root_x, root_y = MARGIN, y + (H - y - 1.0) / 2 - root_h / 2
+    add_rect(slide, theme, root_x, root_y, root_w, root_h,
+             root_fill or theme.c["primary"], rounded=True)
+    add_text(slide, theme, root_x + 0.25, root_y, root_w - 0.5, root_h, data["root"],
+             size=17, bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER,
+             anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.25)
+    area_x = root_x + root_w + 0.85
+    branch_w = 2.55
+    child_x = area_x + branch_w + 0.75
+    child_w = W - MARGIN - child_x - 1.85
+    total_children = sum(max(len(b.get("children", [])), 1) for b in branches)
+    avail = H - y - 0.95
+    unit = avail / total_children
+    cy = y + 0.1
+    root_cy = root_y + root_h / 2
+    add_line(slide, theme, root_x + root_w, root_cy, area_x - 0.42, root_cy, theme.c["muted"])
+    branch_centers = []
+    for b in branches:
+        children = b.get("children", [])
+        span = unit * max(len(children), 1)
+        bcy = cy + span / 2
+        branch_centers.append(bcy)
+        add_rect(slide, theme, area_x, bcy - 0.42, branch_w, 0.84, theme.c["white"],
+                 rounded=True, line=theme.c["primary"])
+        add_text(slide, theme, area_x + 0.15, bcy - 0.42, branch_w - 0.3, 0.84, b["head"],
+                 size=15.5, bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+        add_line(slide, theme, area_x - 0.42, bcy, area_x, bcy, theme.c["muted"])
+        if children:
+            add_line(slide, theme, area_x + branch_w, bcy, child_x - 0.38, bcy,
+                     theme.c["muted"])
+            child_centers = []
+            for j, ch in enumerate(children):
+                ccy = cy + unit * j + unit / 2
+                child_centers.append(ccy)
+                hi = ch.get("highlight")
+                add_rect(slide, theme, child_x, ccy - 0.36, child_w, 0.72, theme.c["white"],
+                         rounded=True,
+                         line=theme.c["accent"] if hi else theme.c["muted"])
+                add_text(slide, theme, child_x + 0.15, ccy - 0.36, child_w - 0.3, 0.72,
+                         ch["head"], size=14.5, bold=bool(hi),
+                         color=theme.c["accent"] if hi else theme.c["text"],
+                         align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+                add_line(slide, theme, child_x - 0.38, ccy, child_x, ccy, theme.c["muted"])
+                eff = ch.get("effect") or ch.get("value") or ch.get("note")
+                if eff:
+                    add_text(slide, theme, child_x + child_w + 0.18, ccy - 0.3, 1.65, 0.6,
+                             str(eff), size=14, bold=True,
+                             color=theme.c["accent"] if hi else theme.c["muted"],
+                             anchor=MSO_ANCHOR.MIDDLE)
+            if len(child_centers) > 1:
+                add_line(slide, theme, child_x - 0.38, child_centers[0],
+                         child_x - 0.38, child_centers[-1], theme.c["muted"])
+        cy += span
+    if len(branch_centers) > 1:
+        add_line(slide, theme, area_x - 0.42, branch_centers[0],
+                 area_x - 0.42, branch_centers[-1], theme.c["muted"])
+
+
+def render_issue_tree(slide, theme, data, deck, page):
+    _tree(slide, theme, data)
+
+
+def render_kpi_tree(slide, theme, data, deck, page):
+    _tree(slide, theme, data, root_fill=theme.c["accent"])
+
+
+def render_decomposition_tree(slide, theme, data, deck, page):
+    _tree(slide, theme, data)
+
+
+def render_workflow_flow(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    steps = data["steps"]
+    gap = 0.62
+    box_w = (CONTENT_W - gap * (len(steps) - 1)) / len(steps)
+    cy = y + 1.15
+    for i, st in enumerate(steps):
+        x = MARGIN + i * (box_w + gap)
+        is_bn = data.get("bottleneck") == i
+        add_rect(slide, theme, x, cy, box_w, 1.05,
+                 theme.c["accent"] if is_bn else theme.c["white"], rounded=True,
+                 line=None if is_bn else theme.c["primary"])
+        add_text(slide, theme, x + 0.12, cy, box_w - 0.24, 1.05, st["head"], size=17,
+                 bold=True, color=theme.c["white"] if is_bn else theme.c["primary"],
+                 align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+        if st.get("note"):
+            add_text(slide, theme, x, cy + 1.2, box_w, 0.9, st["note"], size=12.5,
+                     color=theme.c["accent"] if is_bn else theme.c["muted"],
+                     align=PP_ALIGN.CENTER, line_spacing=1.3)
+        if i < len(steps) - 1:
+            add_line(slide, theme, x + box_w + 0.06, cy + 0.52, x + box_w + gap - 0.06,
+                     cy + 0.52, theme.c["muted"], width=2, arrow=True)
+    if data.get("bottleneck") is not None:
+        bx = MARGIN + data["bottleneck"] * (box_w + gap) + box_w / 2
+        add_text(slide, theme, bx - 1.0, cy + 2.25, 2.0, 0.45, "↑ ここで滞留", size=14,
+                 bold=True, color=theme.c["accent"], align=PP_ALIGN.CENTER)
+
+
+def render_swimlane(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    lanes = data["lanes"]
+    steps = data["steps"]
+    label_w = 1.7
+    lane_h = min(1.25, (H - y - 0.9) / len(lanes))
+    area_x = MARGIN + label_w
+    area_w = CONTENT_W - label_w
+    col_w = area_w / max(len(steps), 1)
+    for i, lane in enumerate(lanes):
+        ly = y + 0.1 + i * lane_h
+        add_rect(slide, theme, MARGIN, ly, CONTENT_W, lane_h - 0.06,
+                 theme.c["light"] if i % 2 == 0 else theme.c["white"])
+        add_text(slide, theme, MARGIN + 0.18, ly, label_w - 0.3, lane_h - 0.06, lane,
+                 size=14.5, bold=True, color=theme.c["primary"],
+                 anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+    prev = None
+    for j, st in enumerate(steps):
+        cx = area_x + col_w * j + col_w / 2
+        ly = y + 0.1 + st["lane"] * lane_h
+        cy = ly + (lane_h - 0.06) / 2
+        bw = min(col_w - 0.28, 2.3)
+        add_rect(slide, theme, cx - bw / 2, cy - 0.34, bw, 0.68, theme.c["white"],
+                 rounded=True, line=theme.c["primary"])
+        add_text(slide, theme, cx - bw / 2 + 0.08, cy - 0.34, bw - 0.16, 0.68, st["head"],
+                 size=13.5, bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.1)
+        if prev:
+            add_line(slide, theme, prev[0] + prev[2] / 2, prev[1], cx - bw / 2, cy,
+                     theme.c["accent"], width=1.75, arrow=True)
+        prev = (cx, cy, bw)
+
+
+def render_logic_model(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    stages = data["stages"]
+    gap = 0.62
+    box_w = (CONTENT_W - gap * (len(stages) - 1)) / len(stages)
+    cy = y + 1.0
+    for i, st in enumerate(stages):
+        x = MARGIN + i * (box_w + gap)
+        hi = data.get("highlight", len(stages) - 2) == i
+        _box(slide, theme, x, cy, box_w, 1.9, st["head"], st.get("body", ""),
+             fill=theme.c["accent"] if hi else theme.c["light"],
+             head_color=theme.c["white"] if hi else theme.c["primary"],
+             body_color=theme.c["white"] if hi else theme.c["muted"],
+             align=PP_ALIGN.CENTER)
+        if i < len(stages) - 1:
+            add_line(slide, theme, x + box_w + 0.06, cy + 0.95, x + box_w + gap - 0.06,
+                     cy + 0.95, theme.c["muted"], width=2, arrow=True)
+    if data.get("caption"):
+        add_text(slide, theme, MARGIN, cy + 2.35, CONTENT_W, 0.5, data["caption"],
+                 size=15, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+
+
+def render_causal_loop(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    nodes = data["nodes"]
+    cx, cy, rx, ry = W / 2, y + 2.35, 3.1, 1.75
+    positions = []
+    for i, node in enumerate(nodes):
+        ang = math.radians(-90 + i * 360 / len(nodes))
+        nx, ny = cx + rx * math.cos(ang), cy + ry * math.sin(ang)
+        positions.append((nx, ny))
+    for i in range(len(nodes)):
+        x1, y1 = positions[i]
+        x2, y2 = positions[(i + 1) % len(nodes)]
+        # 円弧に沿う矢印の近似として直線矢印（箱の下に描く）
+        add_line(slide, theme, x1, y1, x2, y2, theme.c["accent"], width=2.25, arrow=True)
+    for i, node in enumerate(nodes):
+        nx, ny = positions[i]
+        bw, bh = 2.5, 0.85
+        fill = theme.c["accent"] if i == 0 else theme.c["white"]
+        add_rect(slide, theme, nx - bw / 2, ny - bh / 2, bw, bh, fill, rounded=True,
+                 line=None if i == 0 else theme.c["primary"])
+        add_text(slide, theme, nx - bw / 2 + 0.12, ny - bh / 2, bw - 0.24, bh, node["head"],
+                 size=15.5, bold=True,
+                 color=theme.c["white"] if i == 0 else theme.c["primary"],
+                 align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+    if data.get("caption"):
+        add_text(slide, theme, MARGIN, H - 1.25, CONTENT_W, 0.45, data["caption"],
+                 size=14, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+
+
+def render_venn(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    cy = y + 2.45
+    r = 1.95
+    for cx, side, fill in ((W / 2 - 1.35, data["left"], "F6C6B8"),
+                           (W / 2 + 1.35, data["right"], "B9CFE4")):
+        circ = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx - r), Inches(cy - r),
+                                      Inches(r * 2), Inches(r * 2))
+        circ.fill.solid(); circ.fill.fore_color.rgb = rgb(fill)
+        circ.line.fill.background(); circ.shadow.inherit = False
+        # 半透明にして重なりを見せる
+        solid = circ.fill._xPr.find(qn("a:solidFill"))
+        srgb = solid.find(qn("a:srgbClr"))
+        alpha = srgb.makeelement(qn("a:alpha"), {"val": "62000"})
+        srgb.append(alpha)
+    add_text(slide, theme, W / 2 - 3.55, cy - 0.75, 2.1, 1.5,
+             f"{data['left']['head']}\n{data['left'].get('body','')}", size=15, bold=True,
+             color=theme.c["primary"], align=PP_ALIGN.CENTER, line_spacing=1.3)
+    add_text(slide, theme, W / 2 + 1.45, cy - 0.75, 2.1, 1.5,
+             f"{data['right']['head']}\n{data['right'].get('body','')}", size=15, bold=True,
+             color=theme.c["primary"], align=PP_ALIGN.CENTER, line_spacing=1.3)
+    add_text(slide, theme, W / 2 - 1.0, cy - 0.55, 2.0, 1.1, data["common"], size=15,
+             bold=True, color=theme.c["accent"], align=PP_ALIGN.CENTER, line_spacing=1.3)
+    if data.get("caption"):
+        add_text(slide, theme, MARGIN, cy + r + 0.25, CONTENT_W, 0.45, data["caption"],
+                 size=14, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+
+
+def render_funnel(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    stages = data["stages"]
+    cx = W / 2 - 1.4
+    top_w = 6.4
+    row_h = min(0.92, (H - y - 1.0) / len(stages))
+    shades = ["D7E3EE", "A9C3DC", "6E97BE", "35648F", "0F2B46"]
+    for i, st in enumerate(stages):
+        w_top = top_w * (1 - i * 0.16)
+        w_bot = top_w * (1 - (i + 1) * 0.16)
+        ty = y + 0.15 + i * row_h
+        pts = [(cx - w_top / 2, ty), (cx + w_top / 2, ty),
+               (cx + w_bot / 2, ty + row_h - 0.07), (cx - w_bot / 2, ty + row_h - 0.07)]
+        fill = theme.c["accent"] if i == len(stages) - 1 else rgb(shades[min(i, 4)])
+        add_poly(slide, theme, pts, fill)
+        add_text(slide, theme, cx - w_top / 2, ty, w_top, row_h - 0.07, st["head"],
+                 size=16, bold=True,
+                 color=theme.c["white"] if i >= 2 else theme.c["primary"],
+                 align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        if st.get("value"):
+            add_text(slide, theme, cx + top_w / 2 + 0.35, ty, 2.6, row_h - 0.07,
+                     str(st["value"]), size=15, bold=True, color=theme.c["muted"],
+                     anchor=MSO_ANCHOR.MIDDLE)
+
+
+def _side_box(slide, theme, x, y, w, h, head, bullets, head_fill):
+    add_rect(slide, theme, x, y, w, h, theme.c["white"], line=theme.c["muted"])
+    add_rect(slide, theme, x, y, w, 0.58, head_fill)
+    add_text(slide, theme, x + 0.25, y, w - 0.5, 0.58, head, size=16, bold=True,
+             color=theme.c["white"], anchor=MSO_ANCHOR.MIDDLE)
+    bullet_block(slide, theme, x + 0.28, y + 0.66, w - 0.56, bullets,
+                 gap=0.04, head_size=13.5, body_size=11.5,
+                 head_h=0.3, body_h=0.34)
+
+
+def render_three_c(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    box_w = 4.6
+    _side_box(slide, theme, W / 2 - box_w / 2, y + 0.0, box_w, 1.95,
+              data["customer"].get("head", "顧客"), data["customer"]["bullets"],
+              theme.c["primary"])
+    add_rect(slide, theme, W / 2 - 2.3, y + 2.02, 4.6, 0.7, theme.c["accent"], rounded=True)
+    add_text(slide, theme, W / 2 - 2.3, y + 2.02, 4.6, 0.7,
+             f"勝ち筋\n{data['win']}", size=16, bold=True, color=theme.c["white"],
+             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.2)
+    _side_box(slide, theme, MARGIN, y + 2.86, 5.6, 1.9,
+              data["competitor"].get("head", "競合"), data["competitor"]["bullets"],
+              rgb("35648F"))
+    _side_box(slide, theme, W - MARGIN - 5.6, y + 2.86, 5.6, 1.9,
+              data["company"].get("head", "自社"), data["company"]["bullets"],
+              theme.c["primary"])
+    add_line(slide, theme, W / 2 - 1.2, y + 1.95, MARGIN + 2.8, y + 2.86, theme.c["muted"])
+    add_line(slide, theme, W / 2 + 1.2, y + 1.95, W - MARGIN - 2.8, y + 2.86, theme.c["muted"])
+
+
+def render_seven_s(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    items = data["items"]  # 戦略・組織構造・仕組み・スキル・人材・スタイル の順
+    cx, cy, r = W / 2, y + 2.5, 1.95
+    positions = []
+    for i in range(6):
+        ang = math.radians(-90 + i * 60)
+        positions.append((cx + r * 1.45 * math.cos(ang), cy + r * math.sin(ang)))
+    for i in range(6):
+        for j in range(i + 1, 6):
+            add_line(slide, theme, positions[i][0], positions[i][1],
+                     positions[j][0], positions[j][1], theme.c["light"], width=1)
+    # 中央
+    circ = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx - 0.95), Inches(cy - 0.95),
+                                  Inches(1.9), Inches(1.9))
+    circ.fill.solid(); circ.fill.fore_color.rgb = theme.c["white"]
+    circ.line.color.rgb = theme.c["primary"]; circ.line.width = Pt(1.5)
+    circ.shadow.inherit = False
+    add_text(slide, theme, cx - 0.85, cy - 0.5, 1.7, 1.0,
+             data.get("center", "共通の\n価値観"), size=15, bold=True,
+             color=theme.c["primary"], align=PP_ALIGN.CENTER, line_spacing=1.25)
+    for i, item in enumerate(items):
+        nx, ny = positions[i]
+        d = 1.45
+        done = item.get("status") in ("見直し済み", "済", "done")
+        partial = item.get("status") in ("一部", "partial")
+        circ = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(nx - d / 2), Inches(ny - d / 2),
+                                      Inches(d), Inches(d))
+        circ.shadow.inherit = False
+        if done:
+            circ.fill.solid(); circ.fill.fore_color.rgb = theme.c["primary"]
+            circ.line.fill.background()
+            tcol = theme.c["white"]
+        else:
+            circ.fill.solid(); circ.fill.fore_color.rgb = theme.c["white"]
+            circ.line.color.rgb = rgb("35648F") if partial else theme.c["accent"]
+            circ.line.width = Pt(2)
+            tcol = rgb("35648F") if partial else theme.c["accent"]
+        add_text(slide, theme, nx - d / 2, ny - 0.3, d, 0.6, item["head"], size=14.5,
+                 bold=True, color=tcol, align=PP_ALIGN.CENTER, line_spacing=1.1)
+        if item.get("status"):
+            add_text(slide, theme, nx - 0.9, ny + d / 2 + 0.04, 1.8, 0.35, item["status"],
+                     size=11.5, bold=True, color=tcol, align=PP_ALIGN.CENTER)
+    add_text(slide, theme, MARGIN, y + 0.25, 2.2, 0.7, "ハード\n（変えやすい）", size=12.5,
+             bold=True, color=theme.c["muted"], line_spacing=1.25)
+    add_text(slide, theme, MARGIN, H - 1.35, 2.2, 0.7, "ソフト\n（変えにくい）", size=12.5,
+             bold=True, color=theme.c["accent"], line_spacing=1.25)
+
+
+def render_value_chain(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    support = data.get("support", [])
+    primary = data["primary"]
+    area_w = CONTENT_W - 1.1
+    sy = y + 0.15
+    for s in support:
+        add_rect(slide, theme, MARGIN, sy, area_w, 0.4, theme.c["light"])
+        add_text(slide, theme, MARGIN + 0.25, sy, area_w - 0.5, 0.4, s, size=13,
+                 bold=True, color=theme.c["muted"], anchor=MSO_ANCHOR.MIDDLE)
+        sy += 0.47
+    # 利益の矢羽根
+    add_poly(slide, theme, [(MARGIN + area_w, y + 0.15),
+                            (MARGIN + area_w + 0.85, sy + 0.45),
+                            (MARGIN + area_w, sy + 1.3)], theme.c["light"])
+    add_text(slide, theme, MARGIN + area_w + 0.05, sy + 0.28, 0.8, 0.4, "利益", size=13,
+             bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+    gap = 0.14
+    label_w = 1.45
+    box_w = (area_w - label_w - gap * (len(primary) - 1)) / len(primary)
+    py = sy + 0.18
+    for i, p in enumerate(primary):
+        x = MARGIN + label_w + i * (box_w + gap)
+        hi = data.get("highlight") == i
+        dark = p.get("dark")
+        fill = theme.c["primary"] if dark else theme.c["white"]
+        add_rect(slide, theme, x, py, box_w, 1.12, fill,
+                 line=theme.c["accent"] if hi else (None if dark else theme.c["muted"]))
+        add_text(slide, theme, x + 0.1, py, box_w - 0.2, 1.12, p["head"], size=15,
+                 bold=True,
+                 color=theme.c["white"] if dark else
+                 (theme.c["accent"] if hi else theme.c["primary"]),
+                 align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.2)
+        if p.get("cost_pct") is not None:
+            add_text(slide, theme, x, py + 1.3, box_w, 0.48, f"{p['cost_pct']}%",
+                     size=19, bold=True, align=PP_ALIGN.CENTER)
+        if p.get("strength") is not None:
+            add_harvey(slide, theme, x + box_w / 2, py + 2.12, 0.42, p["strength"],
+                       color=theme.c["accent"] if hi else theme.c["primary"])
+    add_text(slide, theme, MARGIN, py + 1.08, 2.2, 0.32, "費用の割合", size=11,
+             color=theme.c["muted"])
+    add_text(slide, theme, MARGIN, py + 1.82, 2.6, 0.32, "競合と比べた強さ", size=11,
+             color=theme.c["muted"])
+
+
+def render_profile_card(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    if data.get("quote"):
+        add_text(slide, theme, MARGIN, y + 0.05, CONTENT_W, 0.75, f"「{data['quote']}」",
+                 size=22, bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER)
+        y += 0.95
+    left_w = 4.2
+    _box(slide, theme, MARGIN, y + 0.1, left_w, H - y - 1.0, data["left"]["head"],
+         data["left"].get("body", ""), head_size=19, body_size=14.5)
+    rx = MARGIN + left_w + 0.45
+    rw = CONTENT_W - left_w - 0.45
+    rows = data["right"]
+    row_h = min(1.55, (H - y - 1.0) / len(rows))
+    for i, r in enumerate(rows):
+        _box(slide, theme, rx, y + 0.1 + i * row_h, rw, row_h - 0.18, r["head"],
+             r.get("body", ""), head_size=16, body_size=13.5)
+
+
+def render_customer_journey(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    steps = data["steps"]
+    chart_x, chart_w = MARGIN + 0.4, CONTENT_W - 0.8
+    mid_y = y + 2.15
+    amp = 1.25
+    add_line(slide, theme, chart_x, mid_y, chart_x + chart_w, mid_y, theme.c["light"],
+             width=1.5)
+    col_w = chart_w / len(steps)
+    points = []
+    for i, st in enumerate(steps):
+        cx = chart_x + col_w * i + col_w / 2
+        cy = mid_y - st.get("emotion", 0) / 2 * amp
+        points.append((cx, cy))
+    for i in range(len(points) - 1):
+        add_line(slide, theme, points[i][0], points[i][1], points[i + 1][0],
+                 points[i + 1][1], theme.c["accent"], width=2.5)
+    for i, st in enumerate(steps):
+        cx, cy = points[i]
+        add_circle(slide, theme, cx, cy, 0.22, theme.c["accent"])
+        add_text(slide, theme, cx - col_w / 2 + 0.08, y + 0.15, col_w - 0.16, 0.75,
+                 st["head"], size=13.5, bold=True, color=theme.c["primary"],
+                 align=PP_ALIGN.CENTER, line_spacing=1.2)
+        if st.get("action"):
+            add_rect(slide, theme, cx - col_w / 2 + 0.1, mid_y + amp + 0.45,
+                     col_w - 0.2, 1.05, theme.c["light"], rounded=True)
+            add_text(slide, theme, cx - col_w / 2 + 0.22, mid_y + amp + 0.55,
+                     col_w - 0.44, 0.9, st["action"], size=12,
+                     color=theme.c["muted"], align=PP_ALIGN.CENTER, line_spacing=1.25)
+    add_text(slide, theme, MARGIN, mid_y - amp - 0.15, 1.4, 0.35, "気持ち ↑", size=11.5,
+             bold=True, color=theme.c["muted"])
+
+
+def render_as_is_to_be(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    col_w = (CONTENT_W - 0.9) / 2
+    panel_h = H - y - (1.7 if data.get("actions") else 0.95)
+    _side_box(slide, theme, MARGIN, y + 0.1, col_w, panel_h,
+              data["left"].get("head", "現状"), data["left"]["bullets"], theme.c["muted"])
+    _side_box(slide, theme, MARGIN + col_w + 0.9, y + 0.1, col_w, panel_h,
+              data["right"].get("head", "あるべき姿"), data["right"]["bullets"],
+              theme.c["accent"])
+    add_line(slide, theme, MARGIN + col_w + 0.12, y + panel_h / 2,
+             MARGIN + col_w + 0.78, y + panel_h / 2, theme.c["accent"], width=3, arrow=True)
+    if data.get("actions"):
+        ay = y + panel_h + 0.35
+        acts = data["actions"]
+        aw = (CONTENT_W - 0.3 * (len(acts) - 1)) / len(acts)
+        for i, a in enumerate(acts):
+            add_rect(slide, theme, MARGIN + i * (aw + 0.3), ay, aw, 0.68,
+                     theme.c["primary"], rounded=True)
+            add_text(slide, theme, MARGIN + i * (aw + 0.3) + 0.15, ay, aw - 0.3, 0.68, a,
+                     size=14.5, bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER,
+                     anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+
+
+def render_survey_voices(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    cats, vals = data["categories"], data["values"]
+    chart_w = CONTENT_W * 0.52
+    max_v = max(vals) if vals else 1
+    row_h = min(0.95, (H - y - 1.3) / len(cats))
+    for i, (c, v) in enumerate(zip(cats, vals)):
+        cy = y + 0.35 + i * row_h
+        add_text(slide, theme, MARGIN, cy, 2.2, 0.5, c, size=14.5, bold=True,
+                 anchor=MSO_ANCHOR.MIDDLE)
+        bw = (chart_w - 2.4) * v / max_v
+        add_rect(slide, theme, MARGIN + 2.35, cy + 0.06, bw, 0.52,
+                 theme.c["accent"] if i == 0 else rgb("A9C3DC"))
+        add_text(slide, theme, MARGIN + 2.45 + bw, cy, 1.4, 0.64, str(v), size=15,
+                 bold=True, color=theme.c["primary"], anchor=MSO_ANCHOR.MIDDLE)
+    if data.get("n"):
+        add_text(slide, theme, MARGIN, y + 0.35 + len(cats) * row_h + 0.15, chart_w, 0.4,
+                 f"回答数 {data['n']}", size=12, color=theme.c["muted"])
+    vx = MARGIN + chart_w + 0.55
+    vw = CONTENT_W - chart_w - 0.55
+    voices = data.get("voices", [])
+    vh = min(1.5, (H - y - 1.0) / max(len(voices), 1))
+    for i, v in enumerate(voices):
+        vy = y + 0.3 + i * vh
+        add_rect(slide, theme, vx, vy, vw, vh - 0.22, theme.c["light"], rounded=True)
+        add_text(slide, theme, vx + 0.28, vy + 0.12, vw - 0.56, vh - 0.42, f"「{v}」",
+                 size=14, color=theme.c["text"], line_spacing=1.35)
+
+
+def render_argument_table(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    headers, rows = data["headers"], data["rows"]
+    n_rows, n_cols = len(rows) + 1, len(headers)
+    table_h = min(0.72 * n_rows, H - y - 1.05)
+    shape = slide.shapes.add_table(n_rows, n_cols, Inches(MARGIN), Inches(y + 0.12),
+                                   Inches(CONTENT_W), Inches(table_h))
+    table = shape.table
+    # 最後の列（意味合い）を広く
+    last_w = CONTENT_W * 0.34
+    rest = (CONTENT_W - last_w) / max(n_cols - 1, 1)
+    for i in range(n_cols):
+        table.columns[i].width = Inches(last_w if i == n_cols - 1 else rest)
+    for j, htxt in enumerate(headers):
+        _style_cell(table.cell(0, j), theme, htxt, 14, True, theme.c["white"],
+                    theme.c["accent"] if j == n_cols - 1 else theme.c["primary"])
+    for i, row in enumerate(rows):
+        is_base = data.get("baseline_row") == i
+        for j, val in enumerate(row):
+            fill = rgb("E3E7EB") if is_base else (
+                rgb("EAF4F5") if j == n_cols - 1 else theme.c["white"])
+            _style_cell(table.cell(i + 1, j), theme, val, 13.5, j == 0 or j == n_cols - 1,
+                        theme.c["muted"] if is_base else theme.c["text"], fill)
+
+
+def render_hypothesis_validation(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    rows = data["rows"]
+    col_w = (CONTENT_W - 0.75) / 2
+    add_rect(slide, theme, MARGIN, y + 0.08, col_w, 0.6, theme.c["light"], rounded=True)
+    add_text(slide, theme, MARGIN + 0.25, y + 0.08, col_w - 0.5, 0.6, "仮説（調べる前）",
+             size=15.5, bold=True, color=theme.c["muted"], anchor=MSO_ANCHOR.MIDDLE)
+    add_rect(slide, theme, MARGIN + col_w + 0.75, y + 0.08, col_w, 0.6,
+             theme.c["primary"], rounded=True)
+    add_text(slide, theme, MARGIN + col_w + 1.0, y + 0.08, col_w - 0.5, 0.6,
+             "分かったこと（調べた後）", size=15.5, bold=True, color=theme.c["white"],
+             anchor=MSO_ANCHOR.MIDDLE)
+    row_h = min(1.05, (H - y - 1.75) / len(rows))
+    for i, r in enumerate(rows):
+        cy = y + 0.85 + i * row_h
+        add_rect(slide, theme, MARGIN, cy, col_w, row_h - 0.16, theme.c["white"],
+                 rounded=True, line=theme.c["light"])
+        add_text(slide, theme, MARGIN + 0.25, cy + 0.08, col_w - 0.5, row_h - 0.3,
+                 r["hypothesis"], size=14, color=theme.c["muted"], line_spacing=1.3)
+        add_rect(slide, theme, MARGIN + col_w + 0.75, cy, col_w, row_h - 0.16,
+                 rgb("EAF4F5"), rounded=True)
+        add_text(slide, theme, MARGIN + col_w + 1.0, cy + 0.08, col_w - 0.5, row_h - 0.3,
+                 r["finding"], size=14, bold=True, color=theme.c["primary"], line_spacing=1.3)
+        add_circle(slide, theme, MARGIN + col_w + 0.375, cy + (row_h - 0.16) / 2, 0.34,
+                   theme.c["accent"])
+
+
+def render_evaluation_table(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    options = data["options"]
+    criteria = data["criteria"]
+    label_w = 3.4
+    col_w = (CONTENT_W - label_w) / len(options)
+    rec = data.get("recommended")
+    if rec is not None:
+        add_rect(slide, theme, MARGIN + label_w + rec * col_w, y + 0.02, col_w,
+                 H - y - 1.15, rgb("EAF4F5"))
+        add_rect(slide, theme, MARGIN + label_w + rec * col_w + col_w / 2 - 0.42,
+                 y + 0.02, 0.84, 0.36, theme.c["primary"])
+        add_text(slide, theme, MARGIN + label_w + rec * col_w + col_w / 2 - 0.42,
+                 y + 0.02, 0.84, 0.36, "推奨", size=12, bold=True,
+                 color=theme.c["white"], align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    hy = y + 0.48
+    for j, opt in enumerate(options):
+        add_text(slide, theme, MARGIN + label_w + j * col_w, hy, col_w, 0.5, opt,
+                 size=17, bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER)
+    add_rect(slide, theme, MARGIN, hy + 0.58, CONTENT_W, 0.028, theme.c["primary"])
+    rows = list(criteria)
+    if data.get("price_row"):
+        rows = rows + [{"head": data["price_row"].get("head", "価格"),
+                        "texts": data["price_row"]["values"]}]
+    row_h = min(0.78, (H - hy - 1.75) / max(len(rows), 1))
+    for i, crit in enumerate(rows):
+        cy = hy + 0.72 + i * row_h
+        if i:
+            add_rect(slide, theme, MARGIN, cy - 0.05, CONTENT_W, 0.013, theme.c["light"])
+        add_text(slide, theme, MARGIN + 0.1, cy, label_w - 0.2, row_h - 0.1, crit["head"],
+                 size=15, bold=True, anchor=MSO_ANCHOR.MIDDLE)
+        for j in range(len(options)):
+            cx = MARGIN + label_w + j * col_w + col_w / 2
+            if crit.get("texts"):
+                add_text(slide, theme, cx - col_w / 2, cy, col_w, row_h - 0.1,
+                         str(crit["texts"][j]), size=15.5, bold=True,
+                         color=theme.c["primary"], align=PP_ALIGN.CENTER,
+                         anchor=MSO_ANCHOR.MIDDLE)
+            else:
+                add_harvey(slide, theme, cx, cy + (row_h - 0.1) / 2, 0.44,
+                           crit["scores"][j])
+    ly = hy + 0.72 + len(rows) * row_h + 0.18
+    add_text(slide, theme, W / 2 - 2.6, ly, 0.7, 0.4, "低い", size=11.5,
+             color=theme.c["muted"], align=PP_ALIGN.RIGHT)
+    for s in range(5):
+        add_harvey(slide, theme, W / 2 - 1.55 + s * 0.62, ly + 0.2, 0.34, s)
+    add_text(slide, theme, W / 2 + 1.55, ly, 0.7, 0.4, "高い", size=11.5,
+             color=theme.c["muted"])
+
+
+def render_heatmap(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    rows, cols, vals = data["row_labels"], data["col_labels"], data["values"]
+    label_w = 2.6
+    cell_w = (CONTENT_W - label_w) / len(cols)
+    cell_h = min(0.85, (H - y - 1.45) / len(rows))
+    flat = [v for row in vals for v in row]
+    lo, hi = min(flat), max(flat)
+    for j, c in enumerate(cols):
+        add_text(slide, theme, MARGIN + label_w + j * cell_w, y + 0.12, cell_w, 0.45, c,
+                 size=13.5, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+    for i, r in enumerate(rows):
+        cy = y + 0.65 + i * cell_h
+        add_text(slide, theme, MARGIN, cy, label_w - 0.2, cell_h - 0.08, r, size=14,
+                 bold=True, anchor=MSO_ANCHOR.MIDDLE)
+        for j, v in enumerate(vals[i]):
+            t = (v - lo) / (hi - lo) if hi > lo else 0.5
+            # 薄い青灰 → 濃いアクセント
+            base = (234, 244, 245)
+            top = (15, 43, 70)
+            col = tuple(int(base[k] + (top[k] - base[k]) * t) for k in range(3))
+            add_rect(slide, theme, MARGIN + label_w + j * cell_w + 0.03, cy,
+                     cell_w - 0.06, cell_h - 0.08,
+                     RGBColor(*col), rounded=True)
+            add_text(slide, theme, MARGIN + label_w + j * cell_w, cy, cell_w,
+                     cell_h - 0.08, str(v), size=13.5, bold=True,
+                     color=theme.c["white"] if t > 0.55 else theme.c["primary"],
+                     align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+
+
+def _plot_area(slide, theme, data, y):
+    """プロット領域を描いて (x, y, w, h) を返す。軸ラベル付き。"""
+    px, py = MARGIN + 0.95, y + 0.35
+    pw, ph = CONTENT_W - 2.1, H - y - 1.75
+    add_rect(slide, theme, px, py, pw, ph, theme.c["white"], line=theme.c["muted"])
+    if data.get("y_label"):
+        add_text(slide, theme, MARGIN - 0.1, py - 0.05, 1.0, 0.75, data["y_label"],
+                 size=12, bold=True, color=theme.c["muted"], line_spacing=1.2)
+    if data.get("x_label"):
+        add_text(slide, theme, px, py + ph + 0.12, pw, 0.4, data["x_label"], size=12.5,
+                 bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+    return px, py, pw, ph
+
+
+def render_matrix_plot(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    px, py, pw, ph = _plot_area(slide, theme, data, y)
+    # 右上（すぐやる）を薄く塗る
+    add_rect(slide, theme, px + pw / 2, py, pw / 2, ph / 2, rgb("EAF4F5"))
+    add_line(slide, theme, px + pw / 2, py, px + pw / 2, py + ph, theme.c["muted"])
+    add_line(slide, theme, px, py + ph / 2, px + pw, py + ph / 2, theme.c["muted"])
+    labels = data.get("quadrant_labels", [])
+    spots = [(px + 0.2, py + 0.12, PP_ALIGN.LEFT), (px + pw - 2.2, py + 0.12, PP_ALIGN.RIGHT),
+             (px + 0.2, py + ph - 0.5, PP_ALIGN.LEFT),
+             (px + pw - 2.2, py + ph - 0.5, PP_ALIGN.RIGHT)]
+    for lab, (lx, ly, al) in zip(labels, spots):
+        add_text(slide, theme, lx, ly, 2.0, 0.4, lab, size=13.5, bold=True,
+                 color=theme.c["muted"], align=al)
+    for i, item in enumerate(data["items"]):
+        cx = px + item["x"] * pw
+        cy = py + (1 - item["y"]) * ph
+        hi = item["x"] >= 0.5 and item["y"] >= 0.5
+        add_circle(slide, theme, cx, cy, 0.42,
+                   theme.c["primary"] if hi else theme.c["white"])
+        if not hi:
+            ring = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx - 0.21),
+                                          Inches(cy - 0.21), Inches(0.42), Inches(0.42))
+            ring.fill.background(); ring.line.color.rgb = theme.c["muted"]
+            ring.shadow.inherit = False
+        add_text(slide, theme, cx - 0.21, cy - 0.19, 0.42, 0.38, str(i + 1), size=12.5,
+                 bold=True, color=theme.c["white"] if hi else theme.c["muted"],
+                 align=PP_ALIGN.CENTER)
+        add_text(slide, theme, cx + 0.28, cy - 0.2, 2.6, 0.4, item["label"], size=12.5,
+                 bold=hi, color=theme.c["primary"] if hi else theme.c["muted"])
+
+
+def _bubble(slide, theme, data, quadrant_lines=False, quadrant_names=None):
+    y = header(slide, theme, data)
+    px, py, pw, ph = _plot_area(slide, theme, data, y)
+    points = data["points"]
+    xs = [p["x"] for p in points]
+    ys = [p["y"] for p in points]
+    x_lo, x_hi = data.get("x_range", [min(xs), max(xs)])
+    y_lo, y_hi = data.get("y_range", [min(ys), max(ys)])
+    if x_hi == x_lo:
+        x_hi = x_lo + 1
+    if y_hi == y_lo:
+        y_hi = y_lo + 1
+    if quadrant_lines:
+        add_line(slide, theme, px + pw / 2, py, px + pw / 2, py + ph, theme.c["light"],
+                 width=1.5)
+        add_line(slide, theme, px, py + ph / 2, px + pw, py + ph / 2, theme.c["light"],
+                 width=1.5)
+    if quadrant_names:
+        spots = [(px + 0.18, py + 0.1), (px + pw / 2 + 0.18, py + 0.1),
+                 (px + pw / 2 - 1.85, py + ph - 0.48), (px + pw - 1.7, py + ph - 0.48)]
+        for name, (lx, ly) in zip(quadrant_names, spots):
+            add_text(slide, theme, lx, ly, 1.55, 0.4, name, size=12.5, bold=True,
+                     color=theme.c["muted"])
+    max_size = max(p.get("size", 1) for p in points)
+    for p in points:
+        cx = px + (p["x"] - x_lo) / (x_hi - x_lo) * pw
+        cy = py + (1 - (p["y"] - y_lo) / (y_hi - y_lo)) * ph
+        d = 0.35 + 0.85 * math.sqrt(p.get("size", 1) / max_size)
+        hi = p.get("highlight")
+        add_circle(slide, theme, cx, cy, d,
+                   theme.c["accent"] if hi else theme.c["primary"])
+        if p.get("size_label"):
+            add_text(slide, theme, cx - d / 2, cy - 0.18, d, 0.36, str(p["size_label"]),
+                     size=10.5, bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER)
+        add_text(slide, theme, min(max(cx - 1.1, px + 0.05), px + pw - 2.25),
+                 max(cy - d / 2 - 0.42, py + 0.05), 2.2, 0.4, p["label"],
+                 size=12.5, bold=True,
+                 color=theme.c["accent"] if hi else theme.c["primary"],
+                 align=PP_ALIGN.CENTER)
+
+
+def render_bubble_chart(slide, theme, data, deck, page):
+    _bubble(slide, theme, data)
+
+
+def render_bcg_matrix(slide, theme, data, deck, page):
+    data = dict(data)
+    data.setdefault("x_label", "高い ← 相対シェア → 低い")
+    data.setdefault("y_label", "市場成長率")
+    _bubble(slide, theme, data, quadrant_lines=True,
+            quadrant_names=["花形", "問題児", "金のなる木", "負け犬"])
+
+
+def render_nine_box(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    px, py = MARGIN + 1.15, y + 0.3
+    pw, ph = CONTENT_W - 3.6, H - y - 1.7
+    cell_w, cell_h = pw / 3, ph / 3
+    fills = [[rgb("D7E3EE"), rgb("D7E3EE"), rgb("EEF3F6")],
+             [rgb("D7E3EE"), rgb("EEF3F6"), rgb("FBE9DE")],
+             [rgb("EEF3F6"), rgb("FBE9DE"), rgb("FBE9DE")]]
+    for r in range(3):
+        for c in range(3):
+            add_rect(slide, theme, px + c * cell_w, py + r * cell_h, cell_w - 0.04,
+                     cell_h - 0.04, fills[r][c])
+    for i, lab in enumerate(["高い", "中", "低い"]):
+        add_text(slide, theme, px - 0.75, py + i * cell_h + cell_h / 2 - 0.2, 0.65, 0.4,
+                 lab, size=12.5, bold=True, color=theme.c["muted"], align=PP_ALIGN.RIGHT)
+    for i, lab in enumerate(["強い", "中", "弱い"]):
+        add_text(slide, theme, px + i * cell_w, py + ph + 0.1, cell_w, 0.4, lab,
+                 size=12.5, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+    add_text(slide, theme, MARGIN - 0.1, py - 0.05, 1.15, 0.75, data.get("y_label", ""),
+             size=12, bold=True, color=theme.c["muted"], line_spacing=1.2)
+    add_text(slide, theme, px, py + ph + 0.48, pw, 0.4, data.get("x_label", ""),
+             size=12.5, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+    points = data["points"]
+    max_size = max(p.get("size", 1) for p in points)
+    for p in points:
+        cx = px + (p["col"] + 0.5) * cell_w + p.get("dx", 0) * cell_w
+        cy = py + (p["row"] + 0.42) * cell_h
+        d = 0.32 + 0.62 * math.sqrt(p.get("size", 1) / max_size)
+        hi = p.get("highlight")
+        add_circle(slide, theme, cx, cy, d,
+                   theme.c["accent"] if hi else theme.c["primary"])
+        add_text(slide, theme, cx - 1.1, cy + d / 2 + 0.03, 2.2, 0.38, p["label"],
+                 size=12, bold=True,
+                 color=theme.c["accent"] if hi else theme.c["primary"],
+                 align=PP_ALIGN.CENTER)
+    lx = px + pw + 0.45
+    for i, (lab, fill) in enumerate([("投資して伸ばす", rgb("D7E3EE")),
+                                     ("選んで投資する", rgb("EEF3F6")),
+                                     ("回収・撤退", rgb("FBE9DE"))]):
+        add_rect(slide, theme, lx, py + 0.15 + i * 0.62, 0.34, 0.34, fill,
+                 line=theme.c["muted"])
+        add_text(slide, theme, lx + 0.48, py + 0.12 + i * 0.62, 2.2, 0.4, lab, size=12.5,
+                 bold=True, color=theme.c["muted"])
+
+
+def render_marimekko(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    cols = data["columns"]
+    total = sum(c["total"] for c in cols)
+    area_x, area_w = MARGIN + 0.55, CONTENT_W - 1.1
+    top, height = y + 0.85, H - y - 2.15
+    palette = [theme.c["accent"], theme.c["primary"], rgb("35648F"), rgb("C9D6E4")]
+    cx = area_x
+    for c in cols:
+        cw = area_w * c["total"] / total
+        add_text(slide, theme, cx, top - 0.78, cw, 0.72,
+                 f"{c['head']}\n{c.get('total_label','')}", size=13.5, bold=True,
+                 color=theme.c["primary"], align=PP_ALIGN.CENTER, line_spacing=1.2)
+        sy = top + height
+        for i, seg in enumerate(c["segments"]):
+            sh = height * seg["pct"] / 100
+            sy -= sh
+            fill = palette[i % len(palette)]
+            add_rect(slide, theme, cx + 0.03, sy, cw - 0.06, sh - 0.03, fill)
+            if sh > 0.2:
+                add_text(slide, theme, cx + 0.12, sy, cw - 0.24, sh - 0.03,
+                         f"{seg['label']} {seg['pct']}%", size=12.5, bold=True,
+                         color=theme.c["white"] if i < 3 else theme.c["primary"],
+                         anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+        cx += cw
+    add_text(slide, theme, area_x, top + height + 0.14, area_w, 0.4,
+             "← 幅 = 市場の大きさ　　高さ = 各社のシェア", size=11.5,
+             color=theme.c["muted"])
+
+
+def _native_chart(slide, theme, data, chart_type, y, legend=False):
+    chart_data = CategoryChartData()
+    chart_data.categories = data["categories"]
+    for s in data["series"]:
+        chart_data.add_series(s["name"], s["values"])
+    shape = slide.shapes.add_chart(chart_type, Inches(MARGIN), Inches(y + 0.1),
+                                   Inches(CONTENT_W - 0.6), Inches(H - y - 1.25),
+                                   chart_data)
+    chart = shape.chart
+    chart.has_title = False
+    chart.has_legend = legend
+    if legend:
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+        chart.legend.font.size = Pt(12)
+        chart.legend.font.name = theme.font
+    palette = [theme.c["accent"], theme.c["primary"], rgb("35648F"),
+               rgb("A9C3DC"), theme.c["accent2"]]
+    for i, series in enumerate(chart.series):
+        try:
+            series.format.fill.solid()
+            series.format.fill.fore_color.rgb = palette[i % len(palette)]
+        except Exception:
+            pass
+        try:
+            series.smooth = False
+        except Exception:
+            pass
+    for axis in (chart.category_axis, chart.value_axis):
+        axis.tick_labels.font.size = Pt(12)
+        axis.tick_labels.font.name = theme.font
+        axis.tick_labels.font.color.rgb = theme.c["muted"]
+    chart.value_axis.has_major_gridlines = False
+    return chart
+
+
+def render_line_chart(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    chart = _native_chart(slide, theme, data, XL_CHART_TYPE.LINE_MARKERS, y)
+    # 主役1本を太く濃く、他は灰（核心6）
+    hi = data.get("highlight", 0)
+    for i, series in enumerate(chart.series):
+        line = series.format.line
+        line.color.rgb = theme.c["accent"] if i == hi else rgb("B9C4CE")
+        line.width = Pt(3.25 if i == hi else 1.5)
+
+
+def render_stacked_bar(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    ctype = (XL_CHART_TYPE.COLUMN_STACKED_100 if data.get("percent")
+             else XL_CHART_TYPE.COLUMN_STACKED)
+    _native_chart(slide, theme, data, ctype, y, legend=True)
+    if data.get("totals"):
+        cats = data["categories"]
+        col_w = (CONTENT_W - 0.6) / len(cats)
+        for i, t in enumerate(data["totals"]):
+            add_text(slide, theme, MARGIN + 0.55 + i * col_w, y + 0.02, col_w, 0.35,
+                     str(t), size=12.5, bold=True, color=theme.c["muted"],
+                     align=PP_ALIGN.CENTER)
+
+
+def render_pie_chart(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    items = data["items"]
+    chart_data = CategoryChartData()
+    chart_data.categories = [i["label"] for i in items]
+    chart_data.add_series("割合", [i["value"] for i in items])
+    shape = slide.shapes.add_chart(XL_CHART_TYPE.DOUGHNUT, Inches(2.6), Inches(y + 0.05),
+                                   Inches(6.2), Inches(H - y - 1.15), chart_data)
+    chart = shape.chart
+    chart.has_title = False
+    chart.has_legend = True
+    chart.legend.position = XL_LEGEND_POSITION.RIGHT
+    chart.legend.include_in_layout = False
+    chart.legend.font.size = Pt(13)
+    chart.legend.font.name = theme.font
+    palette = [theme.c["accent"], theme.c["primary"], rgb("35648F"),
+               rgb("A9C3DC"), rgb("D7E3EE")]
+    for i, point in enumerate(chart.series[0].points):
+        point.format.fill.solid()
+        point.format.fill.fore_color.rgb = palette[i % len(palette)]
+
+
+def render_scatter(slide, theme, data, deck, page):
+    from pptx.chart.data import XyChartData
+    y = header(slide, theme, data)
+    chart_data = XyChartData()
+    series = chart_data.add_series("点")
+    for p in data["points"]:
+        series.add_data_point(p["x"], p["y"])
+    shape = slide.shapes.add_chart(XL_CHART_TYPE.XY_SCATTER, Inches(MARGIN),
+                                   Inches(y + 0.1), Inches(CONTENT_W - 0.6),
+                                   Inches(H - y - 1.25), chart_data)
+    chart = shape.chart
+    chart.has_title = False
+    chart.has_legend = False
+    for axis, lab in ((chart.category_axis, data.get("x_label", "")),
+                      (chart.value_axis, data.get("y_label", ""))):
+        axis.tick_labels.font.size = Pt(12)
+        axis.tick_labels.font.name = theme.font
+        axis.tick_labels.font.color.rgb = theme.c["muted"]
+        if lab:
+            axis.has_title = True
+            axis.axis_title.text_frame.text = lab
+            for p in axis.axis_title.text_frame.paragraphs:
+                for r in p.runs:
+                    _set_run(r, theme, 12, True, theme.c["muted"])
+    chart.value_axis.has_major_gridlines = False
+    ser = chart.series[0]
+    ser.marker.style = 8
+    ser.marker.size = 11
+    ser.marker.format.fill.solid()
+    ser.marker.format.fill.fore_color.rgb = theme.c["primary"]
+    ser.format.line.fill.background()
+
+
+def render_waterfall(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    start, deltas = data["start"], data["deltas"]
+    end_value = start["value"] + sum(d["value"] for d in deltas)
+    bars = [(start["label"], 0, start["value"], theme.c["primary"], start["value"])]
+    running = start["value"]
+    for d in deltas:
+        lo = min(running, running + d["value"])
+        bars.append((d["label"], lo, abs(d["value"]),
+                     rgb("35648F") if d["value"] >= 0 else theme.c["accent"],
+                     d["value"]))
+        running += d["value"]
+    bars.append((data["end_label"], 0, end_value, theme.c["primary"], end_value))
+    max_v = max(b[1] + b[2] for b in bars) * 1.18
+    chart_x, chart_w = MARGIN + 0.3, CONTENT_W - 0.6
+    base_y, chart_h = H - 1.55, H - y - 2.5
+    col_w = chart_w / len(bars)
+    bar_w = col_w * 0.58
+    prev_top = None
+    for i, (label, lo, height, fill, val) in enumerate(bars):
+        cx = chart_x + col_w * i + col_w / 2
+        top = base_y - (lo + height) / max_v * chart_h
+        bh = height / max_v * chart_h
+        add_rect(slide, theme, cx - bar_w / 2, top, bar_w, bh, fill)
+        label_val = f"{val:+g}" if 0 < i < len(bars) - 1 else f"{val:g}"
+        add_text(slide, theme, cx - col_w / 2, top - 0.45, col_w, 0.4, label_val,
+                 size=15, bold=True,
+                 color=theme.c["accent"] if (0 < i < len(bars) - 1 and val < 0)
+                 else theme.c["primary"], align=PP_ALIGN.CENTER)
+        add_text(slide, theme, cx - col_w / 2, base_y + 0.12, col_w, 0.4, label,
+                 size=13, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+        if prev_top is not None:
+            add_line(slide, theme, cx - col_w + bar_w / 2, prev_top, cx - bar_w / 2,
+                     prev_top, theme.c["muted"], width=1, dash="dash")
+        prev_top = base_y - (lo + height if i == 0 or val >= 0 else lo) / max_v * chart_h \
+            if i < len(bars) - 1 else None
+        # 次の棒へつなぐ高さ = 現在の累計
+        if i == 0:
+            prev_top = base_y - start["value"] / max_v * chart_h
+        elif i < len(bars) - 1:
+            cum = start["value"] + sum(d["value"] for d in deltas[:i])
+            prev_top = base_y - cum / max_v * chart_h
+    add_line(slide, theme, chart_x, base_y, chart_x + chart_w, base_y, theme.c["muted"],
+             width=1.5)
+
+
+def render_pareto(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    items = data["items"]
+    total = sum(i["value"] for i in items)
+    max_v = max(i["value"] for i in items) * 1.15
+    chart_x, chart_w = MARGIN + 0.5, CONTENT_W - 1.4
+    base_y, chart_h = H - 1.55, H - y - 2.6
+    col_w = chart_w / len(items)
+    bar_w = col_w * 0.55
+    cum, points = 0, []
+    for i, item in enumerate(items):
+        cx = chart_x + col_w * i + col_w / 2
+        bh = item["value"] / max_v * chart_h
+        add_rect(slide, theme, cx - bar_w / 2, base_y - bh, bar_w, bh,
+                 theme.c["accent"] if i < 2 else rgb("C9D6E4"))
+        add_text(slide, theme, cx - col_w / 2, base_y - bh - 0.42, col_w, 0.38,
+                 str(item["value"]), size=13.5, bold=True, color=theme.c["primary"],
+                 align=PP_ALIGN.CENTER)
+        add_text(slide, theme, cx - col_w / 2, base_y + 0.12, col_w, 0.55, item["label"],
+                 size=12.5, bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER,
+                 line_spacing=1.15)
+        cum += item["value"]
+        points.append((cx, base_y - cum / total * chart_h, cum / total))
+    for i in range(len(points) - 1):
+        add_line(slide, theme, points[i][0], points[i][1], points[i + 1][0],
+                 points[i + 1][1], theme.c["primary"], width=2.25)
+    for cx, cy, ratio in points:
+        add_circle(slide, theme, cx, cy, 0.16, theme.c["primary"])
+    add_text(slide, theme, points[1][0] - 0.6, points[1][1] - 0.55, 2.2, 0.4,
+             f"上位2項目で{points[1][2]:.0%}", size=13, bold=True,
+             color=theme.c["primary"])
+    add_line(slide, theme, chart_x, base_y, chart_x + chart_w, base_y, theme.c["muted"],
+             width=1.5)
+
+
+def render_slope_chart(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    items = data["items"]
+    lx, rx = 4.6, W - 4.6
+    top, bottom = y + 0.95, H - 1.45
+    vals = [i["left"] for i in items] + [i["right"] for i in items]
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1
+    lo -= span * 0.12
+    hi += span * 0.12
+
+    def yy(v):
+        return bottom - (v - lo) / (hi - lo) * (bottom - top)
+    add_text(slide, theme, lx - 1.0, y + 0.25, 2.0, 0.45, data["left_label"], size=16,
+             bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER)
+    add_text(slide, theme, rx - 1.0, y + 0.25, 2.0, 0.45, data["right_label"], size=16,
+             bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER)
+    add_line(slide, theme, lx, top - 0.15, lx, bottom + 0.15, theme.c["light"], width=2)
+    add_line(slide, theme, rx, top - 0.15, rx, bottom + 0.15, theme.c["light"], width=2)
+    for item in items:
+        hi_item = item.get("highlight")
+        color = theme.c["accent"] if hi_item else rgb("A9B7C2")
+        add_line(slide, theme, lx, yy(item["left"]), rx, yy(item["right"]), color,
+                 width=3 if hi_item else 1.75)
+        add_circle(slide, theme, lx, yy(item["left"]), 0.17, color)
+        add_circle(slide, theme, rx, yy(item["right"]), 0.17, color)
+        add_text(slide, theme, lx - 2.9, yy(item["left"]) - 0.22, 2.65, 0.44,
+                 f"{item['label']} {item['left']}", size=14, bold=True,
+                 color=theme.c["accent"] if hi_item else theme.c["primary"],
+                 align=PP_ALIGN.RIGHT)
+        add_text(slide, theme, rx + 0.25, yy(item["right"]) - 0.22, 2.65, 0.44,
+                 f"{item['right']} {item['label']}", size=14, bold=True,
+                 color=theme.c["accent"] if hi_item else theme.c["primary"])
+
+
+def _range_bars(slide, theme, data, y, marker=None, base=None):
+    rows = data["rows"]
+    label_w = 3.1
+    chart_x = MARGIN + label_w
+    chart_w = CONTENT_W - label_w - 0.7
+    vals = [r["low"] for r in rows] + [r["high"] for r in rows]
+    if marker:
+        vals.append(marker["value"])
+    if base is not None:
+        vals.append(base)
+    lo, hi = min(vals), max(vals)
+    pad = (hi - lo) * 0.08 or 1
+    lo, hi = lo - pad, hi + pad
+
+    def xx(v):
+        return chart_x + (v - lo) / (hi - lo) * chart_w
+    row_h = min(0.98, (H - y - 1.6) / len(rows))
+    for i, r in enumerate(rows):
+        cy = y + 0.45 + i * row_h
+        add_text(slide, theme, MARGIN, cy - 0.08, label_w - 0.25, 0.5, r["head"],
+                 size=15, bold=True,
+                 color=theme.c["accent"] if r.get("highlight") else theme.c["primary"])
+        if r.get("note"):
+            add_text(slide, theme, MARGIN, cy + 0.38, label_w - 0.25, 0.4, r["note"],
+                     size=11.5, color=theme.c["muted"])
+        x1, x2 = xx(r["low"]), xx(r["high"])
+        if base is not None:
+            # トルネード: 基準より左は淡色、右は濃色
+            bx = xx(base)
+            add_rect(slide, theme, x1, cy + 0.02, bx - x1, 0.52, rgb("A9C3DC"))
+            add_rect(slide, theme, bx, cy + 0.02, x2 - bx, 0.52, theme.c["primary"])
+        else:
+            add_rect(slide, theme, x1, cy + 0.02, x2 - x1, 0.52,
+                     theme.c["primary"] if i % 2 == 0 else rgb("9FB2C4"))
+        add_text(slide, theme, x1 - 1.05, cy + 0.02, 0.95, 0.52, f"{r['low']:,g}",
+                 size=13.5, bold=True, color=theme.c["primary"], align=PP_ALIGN.RIGHT,
+                 anchor=MSO_ANCHOR.MIDDLE)
+        add_text(slide, theme, x2 + 0.12, cy + 0.02, 1.1, 0.52, f"{r['high']:,g}",
+                 size=13.5, bold=True, color=theme.c["primary"],
+                 anchor=MSO_ANCHOR.MIDDLE)
+    axis_y = y + 0.45 + len(rows) * row_h + 0.15
+    add_line(slide, theme, chart_x, axis_y, chart_x + chart_w, axis_y, theme.c["muted"])
+    for t in range(6):
+        v = lo + (hi - lo) * t / 5
+        add_text(slide, theme, xx(v) - 0.55, axis_y + 0.08, 1.1, 0.35, f"{v:,.0f}",
+                 size=11, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+    if marker:
+        mx = xx(marker["value"])
+        add_line(slide, theme, mx, y + 0.3, mx, axis_y, theme.c["accent"], width=2.25)
+        add_rect(slide, theme, mx - 1.05, axis_y + 0.42, 2.1, 0.46, theme.c["accent"])
+        add_text(slide, theme, mx - 1.05, axis_y + 0.42, 2.1, 0.46, marker["label"],
+                 size=12.5, bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE)
+    if base is not None:
+        bx = xx(base)
+        add_line(slide, theme, bx, y + 0.3, bx, axis_y, theme.c["accent"], width=2.25)
+        add_text(slide, theme, bx - 1.0, y - 0.02, 2.0, 0.4, f"基準 {base:,g}", size=13,
+                 bold=True, color=theme.c["accent"], align=PP_ALIGN.CENTER)
+
+
+def render_football_field(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    _range_bars(slide, theme, data, y, marker=data.get("marker"))
+
+
+def render_tornado(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    _range_bars(slide, theme, data, y, base=data["base"])
+
+
+def render_cost_curve(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    items = data["items"]
+    total_w = sum(i["width"] for i in items)
+    chart_x, chart_w = MARGIN + 0.7, CONTENT_W - 1.4
+    base_y = y + 2.9
+    max_c = max(abs(i["cost"]) for i in items) or 1
+    scale = 2.15 / max_c
+    cx = chart_x
+    for item in items:
+        bw = chart_w * item["width"] / total_w
+        bh = abs(item["cost"]) * scale
+        if item["cost"] < 0:
+            add_rect(slide, theme, cx + 0.02, base_y, bw - 0.04, bh, theme.c["primary"])
+            add_text(slide, theme, cx, base_y + bh + 0.1, bw, 0.4,
+                     f"{item['cost']:+g}", size=14, bold=True, color=theme.c["primary"],
+                     align=PP_ALIGN.CENTER)
+            add_text(slide, theme, cx, base_y - 0.48, bw, 0.42, item["label"], size=12.5,
+                     bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER,
+                     line_spacing=1.1)
+        else:
+            add_rect(slide, theme, cx + 0.02, base_y - bh, bw - 0.04, bh, rgb("9FB2C4"))
+            add_text(slide, theme, cx, base_y - bh - 0.48, bw, 0.4,
+                     f"+{item['cost']:g}", size=14, bold=True, color=theme.c["muted"],
+                     align=PP_ALIGN.CENTER)
+            add_text(slide, theme, cx, base_y + 0.12, bw, 0.65, item["label"], size=12.5,
+                     bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER,
+                     line_spacing=1.1)
+        cx += bw
+    add_line(slide, theme, chart_x, base_y, chart_x + chart_w, base_y, theme.c["muted"],
+             width=1.5)
+    # 損益分岐の位置
+    neg_w = sum(i["width"] for i in items if i["cost"] < 0)
+    bx = chart_x + chart_w * neg_w / total_w
+    add_line(slide, theme, bx, y + 0.55, bx, base_y + 2.3, theme.c["accent"], width=1.5,
+             dash="dash")
+    add_text(slide, theme, bx - 3.2, y + 0.18, 3.0, 0.4, "← 節約の方が大きい", size=12.5,
+             bold=True, color=theme.c["accent"], align=PP_ALIGN.RIGHT)
+    add_text(slide, theme, bx + 0.2, y + 0.18, 3.0, 0.4, "費用の方が大きい →", size=12.5,
+             bold=True, color=theme.c["muted"])
+
+
+def render_roadmap_matrix(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    periods, rows = data["periods"], data["rows"]
+    label_w = 3.0
+    col_w = (CONTENT_W - label_w) / len(periods)
+    # 時期の矢羽根
+    for j, p in enumerate(periods):
+        x = MARGIN + label_w + j * col_w
+        pts = [(x + 0.03, y + 0.15), (x + col_w - 0.22, y + 0.15),
+               (x + col_w - 0.03, y + 0.42), (x + col_w - 0.22, y + 0.69),
+               (x + 0.03, y + 0.69)]
+        add_poly(slide, theme, pts, theme.c["primary"] if j == len(periods) - 1
+                 else rgb("35648F"))
+        add_text(slide, theme, x, y + 0.15, col_w - 0.15, 0.54, p, size=13.5, bold=True,
+                 color=theme.c["white"], align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    row_h = min(0.92, (H - y - 1.75) / len(rows))
+    shades = [theme.c["white"], rgb("D7E3EE"), rgb("7FA6C6"), theme.c["primary"]]
+    for i, r in enumerate(rows):
+        cy = y + 0.95 + i * row_h
+        add_text(slide, theme, MARGIN, cy, label_w - 0.25, row_h - 0.1, r["head"],
+                 size=14.5, bold=True, color=theme.c["primary"],
+                 anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.2)
+        for j, cell in enumerate(r["cells"]):
+            level = cell if isinstance(cell, int) else 0
+            label = "" if isinstance(cell, int) else str(cell)
+            add_rect(slide, theme, MARGIN + label_w + j * col_w + 0.03, cy,
+                     col_w - 0.06, row_h - 0.12, shades[min(level, 3)],
+                     line=theme.c["light"] if level == 0 else None)
+            if label:
+                add_text(slide, theme, MARGIN + label_w + j * col_w + 0.1, cy,
+                         col_w - 0.2, row_h - 0.12, label, size=12,
+                         color=theme.c["white"] if level >= 2 else theme.c["primary"],
+                         align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE,
+                         line_spacing=1.2)
+
+
+def render_gantt(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    periods, tasks = data["periods"], data["tasks"]
+    label_w = 2.9
+    chart_x = MARGIN + label_w
+    chart_w = CONTENT_W - label_w
+    col_w = chart_w / len(periods)
+    for j, p in enumerate(periods):
+        add_rect(slide, theme, chart_x + j * col_w, y + 0.12, col_w - 0.03, 0.5,
+                 theme.c["light"])
+        add_text(slide, theme, chart_x + j * col_w, y + 0.12, col_w, 0.5, p, size=13,
+                 bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE)
+        add_line(slide, theme, chart_x + j * col_w, y + 0.62, chart_x + j * col_w,
+                 H - 1.35, theme.c["light"])
+    row_h = min(0.72, (H - y - 2.15) / len(tasks))
+    fills = {"done": rgb("9FB2C4"), "doing": theme.c["primary"],
+             "critical": theme.c["accent"]}
+    for i, t in enumerate(tasks):
+        cy = y + 0.82 + i * row_h
+        is_crit = t.get("status") == "critical"
+        add_text(slide, theme, MARGIN, cy, label_w - 0.25, row_h - 0.08, t["head"],
+                 size=13.5, bold=True,
+                 color=theme.c["accent"] if is_crit else theme.c["primary"],
+                 anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.15)
+        x1 = chart_x + t["start"] * col_w
+        x2 = chart_x + t["end"] * col_w
+        if t.get("milestone"):
+            cx = x1
+            add_poly(slide, theme, [(cx, cy + 0.05), (cx + 0.2, cy + row_h / 2 - 0.04),
+                                    (cx, cy + row_h - 0.13), (cx - 0.2, cy + row_h / 2 - 0.04)],
+                     theme.c["accent"])
+            add_text(slide, theme, cx + 0.32, cy, 2.4, row_h - 0.08, t.get("note", ""),
+                     size=13, bold=True, color=theme.c["accent"],
+                     anchor=MSO_ANCHOR.MIDDLE)
+        else:
+            add_rect(slide, theme, x1, cy + 0.08, max(x2 - x1, 0.25), row_h - 0.24,
+                     fills.get(t.get("status", "doing"), theme.c["primary"]),
+                     rounded=True)
+    if data.get("today") is not None:
+        tx = chart_x + data["today"] * col_w
+        add_line(slide, theme, tx, y + 0.62, tx, H - 1.35, theme.c["accent"], width=1.75,
+                 dash="dash")
+        add_rect(slide, theme, tx - 0.5, H - 1.32, 1.0, 0.4, theme.c["accent"])
+        add_text(slide, theme, tx - 0.5, H - 1.32, 1.0, 0.4, "今日", size=12, bold=True,
+                 color=theme.c["white"], align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    # 凡例
+    ly = H - 1.02
+    for i, (lab, fill) in enumerate([("終わった作業", rgb("9FB2C4")),
+                                     ("これからの作業", theme.c["primary"]),
+                                     ("遅れると全体が動く作業", theme.c["accent"])]):
+        lx = MARGIN + 3.6 + i * 2.85
+        add_rect(slide, theme, lx, ly + 0.05, 0.42, 0.24, fill)
+        add_text(slide, theme, lx + 0.55, ly, 2.35, 0.38, lab, size=11,
+                 color=theme.c["muted"])
+
+
+def render_arrow_timeline(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    events = data["events"]
+    arrow_y = y + 1.55
+    # 大きな矢印
+    pts = [(MARGIN, arrow_y), (W - MARGIN - 0.85, arrow_y),
+           (W - MARGIN - 0.85, arrow_y - 0.32), (W - MARGIN, arrow_y + 0.3),
+           (W - MARGIN - 0.85, arrow_y + 0.92), (W - MARGIN - 0.85, arrow_y + 0.6),
+           (MARGIN, arrow_y + 0.6)]
+    add_poly(slide, theme, pts, theme.c["light"])
+    col_w = CONTENT_W / len(events)
+    for i, ev in enumerate(events):
+        cx = MARGIN + col_w * i + col_w / 2
+        add_text(slide, theme, cx - col_w / 2 + 0.1, arrow_y - 0.95, col_w - 0.2, 0.45,
+                 ev["when"], size=15, bold=True, color=theme.c["accent"],
+                 align=PP_ALIGN.CENTER)
+        add_line(slide, theme, cx, arrow_y - 0.5, cx, arrow_y + 0.3, theme.c["accent"],
+                 width=2)
+        add_circle(slide, theme, cx, arrow_y + 0.3, 0.3, theme.c["primary"])
+        add_text(slide, theme, cx - col_w / 2 + 0.12, arrow_y + 0.95, col_w - 0.24, 0.6,
+                 ev["head"], size=15.5, bold=True, color=theme.c["primary"],
+                 align=PP_ALIGN.CENTER, line_spacing=1.2)
+        if ev.get("body"):
+            add_text(slide, theme, cx - col_w / 2 + 0.12, arrow_y + 1.6, col_w - 0.24,
+                     1.5, ev["body"], size=12, color=theme.c["muted"],
+                     align=PP_ALIGN.CENTER, line_spacing=1.3)
+
+
+def render_vertical_timeline(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    events = data["events"]
+    axis_x = MARGIN + 0.55
+    row_h = min(1.28, (H - y - 0.95) / len(events))
+    add_line(slide, theme, axis_x, y + 0.35, axis_x, y + 0.35 + row_h * len(events),
+             theme.c["light"], width=5)
+    for i, ev in enumerate(events):
+        cy = y + 0.3 + i * row_h
+        circ = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(axis_x - 0.24),
+                                      Inches(cy + 0.08), Inches(0.48), Inches(0.48))
+        circ.fill.solid(); circ.fill.fore_color.rgb = theme.c["white"]
+        circ.line.color.rgb = theme.c["primary"]; circ.line.width = Pt(2.5)
+        circ.shadow.inherit = False
+        bx = axis_x + 0.65
+        add_rect(slide, theme, bx, cy, CONTENT_W - 1.25, 0.58, theme.c["primary"])
+        add_text(slide, theme, bx + 0.3, cy, 2.0, 0.58, ev["when"], size=14.5, bold=True,
+                 color=theme.c["white"], anchor=MSO_ANCHOR.MIDDLE)
+        add_text(slide, theme, bx + 2.35, cy, CONTENT_W - 3.7, 0.58, ev["head"], size=15.5,
+                 bold=True, color=theme.c["white"], anchor=MSO_ANCHOR.MIDDLE)
+        if ev.get("body"):
+            add_text(slide, theme, bx + 0.3, cy + 0.66, CONTENT_W - 1.6, row_h - 0.7,
+                     ev["body"], size=12.5, color=theme.c["muted"], line_spacing=1.3)
+
+
+def render_phase_map(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    phases = data["phases"]
+    cols = 2
+    gap_x, gap_y = 0.85, 0.42
+    box_w = (CONTENT_W - gap_x) / cols
+    rows = math.ceil(len(phases) / cols)
+    box_h = min(2.15, (H - y - 1.0 - gap_y * (rows - 1)) / rows)
+    centers = []
+    for i, ph in enumerate(phases):
+        col, row = i % cols, i // cols
+        x = MARGIN + col * (box_w + gap_x)
+        cy = y + 0.15 + row * (box_h + gap_y)
+        centers.append((x, cy))
+        add_rect(slide, theme, x, cy, box_w, box_h, theme.c["white"],
+                 line=theme.c["primary"])
+        add_rect(slide, theme, x, cy, 0.95, box_h, theme.c["primary"])
+        add_text(slide, theme, x, cy + 0.25, 0.95, 0.7, f"{i + 1:02d}", size=24, bold=True,
+                 color=theme.c["white"], align=PP_ALIGN.CENTER)
+        add_text(slide, theme, x + 1.2, cy + 0.14, 1.7, 0.4, ph.get("when", ""), size=12,
+                 bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER)
+        add_rect(slide, theme, x + 1.2, cy + 0.14, 1.7, 0.4, theme.c["accent"])
+        add_text(slide, theme, x + 1.2, cy + 0.14, 1.7, 0.4, ph.get("when", ""), size=12,
+                 bold=True, color=theme.c["white"], align=PP_ALIGN.CENTER,
+                 anchor=MSO_ANCHOR.MIDDLE)
+        add_text(slide, theme, x + 1.2, cy + 0.62, box_w - 1.45, 0.5, ph["head"], size=17,
+                 bold=True, color=theme.c["primary"])
+        add_text(slide, theme, x + 1.2, cy + 1.12, box_w - 1.45, box_h - 1.65,
+                 ph.get("body", ""), size=12.5, color=theme.c["muted"], line_spacing=1.3)
+        if ph.get("done"):
+            add_rect(slide, theme, x + 0.95, cy + box_h - 0.48, box_w - 0.95, 0.48,
+                     theme.c["light"])
+            add_text(slide, theme, x + 1.2, cy + box_h - 0.48, box_w - 1.45, 0.48,
+                     f"完了条件｜{ph['done']}", size=12, bold=True,
+                     color=theme.c["primary"], anchor=MSO_ANCHOR.MIDDLE)
+    for i in range(len(phases) - 1):
+        x1, y1 = centers[i]
+        x2, y2 = centers[i + 1]
+        if i % cols == 0:
+            add_line(slide, theme, x1 + box_w + 0.08, y1 + box_h / 2, x2 - 0.08,
+                     y2 + box_h / 2, theme.c["accent"], width=2, arrow=True)
+        else:
+            add_line(slide, theme, x1 + 0.5, y1 + box_h + 0.05, x2 + box_w - 0.5,
+                     y2 - 0.05, theme.c["accent"], width=2, arrow=True)
+
+
+def render_stair_steps(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    steps = data["steps"]
+    gap = 0.12
+    col_w = (CONTENT_W - gap * (len(steps) - 1)) / len(steps)
+    base_y = H - 1.85
+    shades = ["C9D6E4", "7FA6C6", "35648F", "1D4A73", "0F2B46"]
+    for i, st in enumerate(steps):
+        x = MARGIN + i * (col_w + gap)
+        step_h = 0.95 + i * 0.52
+        top = base_y - step_h
+        fill = rgb(shades[min(i, len(shades) - 1)])
+        add_rect(slide, theme, x, top, col_w, step_h, fill)
+        tcol = theme.c["white"] if i >= 2 else theme.c["primary"]
+        add_text(slide, theme, x + 0.22, top + 0.14, col_w - 0.44, 0.45, f"{i + 1:02d}",
+                 size=19, bold=True, color=tcol)
+        add_text(slide, theme, x + 0.22, top + 0.58, col_w - 0.44, 0.75, st["head"],
+                 size=16.5, bold=True, color=tcol, line_spacing=1.15)
+        if st.get("en") and step_h > 1.35:
+            add_text(slide, theme, x + 0.22, min(top + 1.28, base_y - 0.38), col_w - 0.44, 0.35, st["en"],
+                     size=11, bold=True, color=tcol)
+        if st.get("body"):
+            add_text(slide, theme, x + 0.05, top - 1.12, col_w - 0.1, 1.05, st["body"],
+                     size=12, color=theme.c["muted"], line_spacing=1.3)
+        points = st.get("points", [])
+        if points:
+            add_text(slide, theme, x + 0.05, base_y + 0.14, col_w - 0.1, 0.35,
+                     st.get("points_head", "整備のポイント"), size=11.5, bold=True,
+                     color=theme.c["primary"])
+            add_text(slide, theme, x + 0.05, base_y + 0.5, col_w - 0.1, 1.05,
+                     "\n".join(f"■ {p}" for p in points), size=11,
+                     color=theme.c["muted"], line_spacing=1.35)
+        if st.get("when"):
+            add_text(slide, theme, x, base_y + 1.52, col_w, 0.35, st["when"], size=11.5,
+                     bold=True, color=theme.c["muted"], align=PP_ALIGN.CENTER)
+
+
+def render_cycle(slide, theme, data, deck, page):
+    y = header(slide, theme, data)
+    phases = data["phases"]
+    cx, cy, r_out, r_in = W / 2, y + 2.55, 2.05, 1.18
+    shades = [rgb("35648F"), theme.c["primary"], rgb("1D4A73"), rgb("7FA6C6")]
+    n = len(phases)
+    for i in range(n):
+        start = -90 + i * 360 / n + 2
+        end = -90 + (i + 1) * 360 / n - 2
+        pts = _arc_points(cx, cy, r_out, start, end) + \
+            _arc_points(cx, cy, r_in, end, start)
+        add_poly(slide, theme, pts, shades[i % len(shades)])
+        mid = math.radians((start + end) / 2)
+        lx = cx + (r_out + r_in) / 2 * math.cos(mid)
+        ly = cy + (r_out + r_in) / 2 * math.sin(mid)
+        add_text(slide, theme, lx - 0.55, ly - 0.42, 1.1, 0.85,
+                 f"{i + 1:02d}\n{phases[i].get('when','')}", size=14, bold=True,
+                 color=theme.c["white"], align=PP_ALIGN.CENTER, line_spacing=1.15)
+    add_text(slide, theme, cx - 1.05, cy - 0.62, 2.1, 1.25, data["goal"], size=15.5,
+             bold=True, color=theme.c["primary"], align=PP_ALIGN.CENTER, line_spacing=1.3)
+    # 左右に説明（左: 1と4、右: 2と3 を想定した4分割配置）
+    spots = [(MARGIN, y + 0.55, PP_ALIGN.LEFT), (W - MARGIN - 3.5, y + 0.55, PP_ALIGN.LEFT),
+             (W - MARGIN - 3.5, y + 3.35, PP_ALIGN.LEFT), (MARGIN, y + 3.35, PP_ALIGN.LEFT)]
+    for i, ph in enumerate(phases[:4]):
+        sx, sy, _ = spots[i]
+        add_text(slide, theme, sx, sy, 3.5, 0.45, ph["head"], size=16, bold=True,
+                 color=theme.c["primary"])
+        add_text(slide, theme, sx, sy + 0.48, 3.5, 0.85, ph.get("body", ""), size=12,
+                 color=theme.c["muted"], line_spacing=1.3)
+        if ph.get("output"):
+            add_text(slide, theme, sx, sy + 1.32, 3.5, 0.4,
+                     f"OUTPUT｜{ph['output']}", size=11.5, bold=True,
+                     color=theme.c["accent"])
+
+RENDERERS = {
+    "cover": render_cover,
+    "agenda": render_agenda,
+    "section": render_section,
+    "message_bullets": render_message_bullets,
+    "comparison": render_comparison,
+    "three_cards": render_three_cards,
+    "kpi": render_kpi,
+    "process": render_process,
+    "timeline": render_timeline,
+    "table": render_table,
+    "bar_chart": render_bar_chart,
+    "layers": render_layers,
+    "matrix": render_matrix,
+    "next_actions": render_next_actions,
+    "exec_summary": render_exec_summary,
+    "pyramid": render_pyramid,
+    "issue_tree": render_issue_tree,
+    "kpi_tree": render_kpi_tree,
+    "decomposition_tree": render_decomposition_tree,
+    "workflow_flow": render_workflow_flow,
+    "swimlane": render_swimlane,
+    "logic_model": render_logic_model,
+    "causal_loop": render_causal_loop,
+    "venn": render_venn,
+    "funnel": render_funnel,
+    "three_c": render_three_c,
+    "seven_s": render_seven_s,
+    "value_chain": render_value_chain,
+    "profile_card": render_profile_card,
+    "customer_journey": render_customer_journey,
+    "as_is_to_be": render_as_is_to_be,
+    "survey_voices": render_survey_voices,
+    "argument_table": render_argument_table,
+    "hypothesis_validation": render_hypothesis_validation,
+    "evaluation_table": render_evaluation_table,
+    "heatmap": render_heatmap,
+    "matrix_plot": render_matrix_plot,
+    "bubble_chart": render_bubble_chart,
+    "bcg_matrix": render_bcg_matrix,
+    "nine_box": render_nine_box,
+    "marimekko": render_marimekko,
+    "line_chart": render_line_chart,
+    "slope_chart": render_slope_chart,
+    "stacked_bar": render_stacked_bar,
+    "pie_chart": render_pie_chart,
+    "scatter": render_scatter,
+    "waterfall": render_waterfall,
+    "pareto": render_pareto,
+    "football_field": render_football_field,
+    "tornado": render_tornado,
+    "cost_curve": render_cost_curve,
+    "roadmap_matrix": render_roadmap_matrix,
+    "gantt": render_gantt,
+    "arrow_timeline": render_arrow_timeline,
+    "vertical_timeline": render_vertical_timeline,
+    "phase_map": render_phase_map,
+    "stair_steps": render_stair_steps,
+    "cycle": render_cycle,
+}
+
+NO_FOOTER = {"cover", "section"}
+
+
+def build(deck, out_path):
+    theme = Theme(deck.get("theme"))
+    prs = Presentation()
+    prs.slide_width = Inches(W)
+    prs.slide_height = Inches(H)
+    blank = prs.slide_layouts[6]
+    for page, data in enumerate(deck["slides"], start=1):
+        tid = data["template"]
+        if tid not in RENDERERS:
+            raise SystemExit(f"未知のテンプレート: {tid}（catalog.json を確認）")
+        slide = prs.slides.add_slide(blank)
+        set_bg(slide, theme.c["white"])
+        RENDERERS[tid](slide, theme, data, deck, page)
+        if tid not in NO_FOOTER:
+            footer(slide, theme, deck, page, data)
+        if data.get("notes"):
+            slide.notes_slide.notes_text_frame.text = data["notes"]
+    prs.save(out_path)
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("使い方: python3 build_pptx.py deck.json out.pptx")
+    with open(sys.argv[1], encoding="utf-8") as f:
+        deck = json.load(f)
+    build(deck, sys.argv[2])
+    print(f"生成完了: {sys.argv[2]}（{len(deck['slides'])}枚）")
+
+
+if __name__ == "__main__":
+    main()
